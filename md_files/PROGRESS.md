@@ -13,6 +13,9 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 
 ## Next session - pick up here
 
+0. Uncommitted work from 2026-11-12/13 (commit it if not done): `--slow-mo`, failure banner + pause in headed runs, tidier tab hints, `assert.record`. Docs moved from the repo root to `md_files/` (root copies show as deleted in git).
+   - Try `assert.record` live (a Contact test against `regress-dev`; the "Contact Set Default LastName" flow should make a `LastName` check fail with the multi-field error)
+   - Then teach `create` / `convert` to write `assert.record`, then the "which fields to check?" prompt after `record` (see "Expected values" below)
 1. Finish M3's live checks (user runs these in a real terminal):
    - Answer AI questions interactively: `sf regress create "Big deals should go through approval" --target-org regress-dev`
    - Convert a real Word test plan: drop a .docx in `tests/drafts/`, run `sf regress convert --target-org regress-dev`
@@ -20,6 +23,15 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 3. Then M4 (`sf regress generate`)
 
 Housekeeping: CI (`.github/workflows/ci.yml`) builds and runs unit tests on every push. 5 Dependabot PRs opened before CI was replaced still carry the old failing `test.yml` - comment `@dependabot rebase` on each or close them. The `gh` CLI isn't installed locally.
+
+## Expected values (`assert.record`) - in progress
+
+Lets a test say "this record exists and these fields are populated / blank / equal to X" in one step.
+
+- [x] `assert.record` step: `id` or `where`, `count`, `populated`, `blank`, `values`, `as`; field labels resolved to API names, typo suggestions, parent paths (`Account.Name`), all mismatches reported together (`src/engine/steps/assert-record.ts`)
+- [ ] Try it live against `regress-dev`
+- [ ] Teach `create` / `convert` to write `assert.record` for "check these fields" (prompt in `src/engine/author/prompt.ts` doesn't list it yet)
+- [ ] After `record`: ask which fields to check on each record created while recording (pre-tick typed/picked values), plus optional plain-English extra checks
 
 ## M1 - done
 
@@ -38,6 +50,8 @@ Housekeeping: CI (`.github/workflows/ci.yml`) builds and runs unit tests on ever
 - [x] Browser steps: `goto`, `click`, `fill`, `select` (picklists + lookups), `press`, `expectVisible`, `expectHidden`, `expectValue`, `expectText`, `captureRecord`
 - [x] Lightning handling: hidden cached DOM, shadow DOM, console-app tabs, `*` required labels, fields on unselected tabs (hinted in errors)
 - [x] Screenshots on failed steps (`regress-results/`), `--headed`, `--junit`
+- [x] `--slow-mo <ms>` on `run` to watch browser steps at a readable pace (implies `--headed`)
+- [x] Headed runs show a failed step's error as a red banner in the browser and pause until Enter (or the window closes); never pauses for `--json` or non-interactive runs
 - [x] `sf regress record`: Playwright recorder + post-processing
   - [x] Brittle selectors repaired from injected click events
   - [x] Picklist/lookup clicks collapsed into `browser.select`

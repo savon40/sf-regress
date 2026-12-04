@@ -46,9 +46,10 @@ sf regress run --test tests/large-opp.yaml -o my-sandbox  # one file (repeatable
 sf regress run -o my-sandbox --json                       # machine-readable, exit code 1 on failure
 sf regress run -o my-sandbox --junit regress-results/junit.xml   # JUnit report for CI
 sf regress run -o my-sandbox --headed                     # watch the browser steps
+sf regress run -o my-sandbox --slow-mo 500                # watch them slowly (500 ms before each action)
 ```
 
-Browser steps log in with the CLI's existing session (`/secur/frontdoor.jsp`); no passwords are stored. When a step fails with a browser open, a screenshot is saved to `regress-results/`.
+Browser steps log in with the CLI's existing session (`/secur/frontdoor.jsp`); no passwords are stored. When a step fails with a browser open, a screenshot is saved to `regress-results/`. In a `--headed` or `--slow-mo` run, the error also appears as a red banner in the browser, which stays open on the failure until you press Enter in the terminal (or close the window); then cleanup runs.
 
 Production orgs are refused unless you pass `--allow-production` or the test sets `allowProduction: true`.
 
@@ -88,6 +89,36 @@ steps:
 | `assert.notEquals` | `actual`, `expected`, `message?` |                                                                          |
 | `assert.contains`  | `actual`, `expected`, `message?` | Substring of a string, or item in a list.                                |
 | `assert.exists`    | `actual`, `message?`             | Not null/empty. Shorthand: `assert.exists: $x.Id`                        |
+| `assert.record`    | see below                        | Checks a saved record's fields in one step.                              |
+
+### Checking a record's fields
+
+`assert.record` reads a saved record and checks several fields at once. Every mismatch is reported, not just the first.
+
+```yaml
+- name: Contact was created with the right details
+  assert.record:
+    sobject: Contact
+    where: "AccountId = '$acct.Id'" # or  id: $contact.Id
+    count: 1 # optional: exactly this many records match
+    populated: [Email, Phone, Title] # must have a value
+    blank: [Description] # must be empty
+    values: # must equal these
+      LastName: Smith
+      Lead Source: Web # labels work as well as API names
+      Account.Name: $accountName # parent fields through lookups
+    as: contact # optional: stores the (newest) matching record
+```
+
+- Use `id` for a record you know, or `where` (a SOQL condition) for one created by a flow, trigger or the UI. Without `count`, at least one record must match; with `count: 0` you can check that something was _not_ created.
+- Fields can be API names (`LeadSource`) or labels (`Lead Source`). Misspelled names fail with a suggestion (`Contact has no field "Emial". Did you mean Email?`).
+- Values compare like `assert.equals` (`60000` equals `"60000"`, variables and relative dates work). Picklists compare by API value.
+- A failure lists each field that didn't match:
+  ```
+  Contact 003…: 2 of 7 checks failed
+    Phone: expected a value, was blank
+    LeadSource: expected "Web", was "Phone Inquiry"
+  ```
 
 ### Browser steps
 

@@ -66,6 +66,7 @@ steps:
 - `params:` defines test-level variables; `$run.id` is a short unique id per run, used to keep record names unique (`Name: "Regress Acme $run.id"`)
 - A step can have an optional `name:` for readability; `--suite <name>` selects tests by tag
 - `api.track` registers records created outside `api.create` (e.g. via the UI) for cleanup
+- `assert.record` checks a saved record's fields in one step (`id` or `where`, `count`, `populated`, `blank`, `values`); prefer it over `api.query` + several asserts
 - Relative dates like `+30d` resolve at run time
 - Every record created by `api.create` is tracked and deleted at the end of the run (reverse order), even on failure
 
