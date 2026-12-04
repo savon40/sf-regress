@@ -1,7 +1,35 @@
-# sf-regress
+# ForceClaw Steps (repo: sf-regress)
 
-Regression testing for Salesforce orgs, shipped as a Salesforce CLI (`sf`) plugin.
-Standalone product - not part of ForceClaw. ForceClaw may later wrap the engine.
+Saved, repeatable Salesforce org steps - regression tests, manual deployment steps, and sandbox refresh steps - written once, stored as YAML in the user's GitHub repo, and run against any org.
+
+## Direction (decided 2026-12-03)
+
+- **Chrome extension first.** The product is the **ForceClaw Steps** Chrome extension. The `sf regress` CLI (below) was built first and stays as a nice-to-have; it is fine if the product ends up 100% Chrome. No CI/pipeline runs for now - runs are kicked off manually.
+- **Users:** admins (regression tests, sandbox refresh steps) and DevOps (deployment steps, sandbox refresh steps). Both create and run scripts from Chrome.
+- **Three kinds of script, one format:** regression tests, deployment tasks (e.g. set custom setting values, assign a permission set - done in QA, replayed in UAT and Prod), and sandbox refresh tasks (custom settings, named credentials, external client apps, ...).
+- **Extension shape:** side panel next to the logged-in org tab. Connect a GitHub repo that holds the scripts; list, run, create (describe in plain English or record) and commit scripts from the panel.
+- **Authoring vs running.** Scripts are authored (AI or recording) in a sandbox, with the AI asking the user whenever it is unsure or stuck. **Production is run-only:** never author, record or let the AI improvise in prod - only run existing saved scripts, after showing a plan and a typed confirmation naming the org. No AI at run time anywhere.
+- **Prefer API steps over browser steps.** Human instructions are written as clicks ("Setup > Object Manager > ... copy the ID from the URL"); the AI should turn them into SOQL/API steps wherever an API exists, and use the browser only when there is none (e.g. Email Deliverability).
+- **Secrets:** the extension uses the Salesforce session of the open tab (no Salesforce credentials stored). GitHub token and Anthropic key (authoring only) live in extension storage for now; a secrets manager may come later. Secret values inside tasks (client secrets, passwords) are never saved in git - prompted at run time.
+
+### Tasks (`kind: task`) vs tests
+
+- No cleanup - the point is to leave changes behind
+- Idempotent steps ("set to X" / upsert) so reruns and half-failed runs are safe; verify after each change
+- Plan shown before running; production allowed but needs typed confirmation; run log of what changed
+- Per-environment values (e.g. `params/uat.yaml`), `secrets:` prompted at run time
+
+### Extension architecture
+
+- Manifest V3, TypeScript, bundled with esbuild, in `extension/`
+- API: an `OrgClient` (see `src/engine/types.ts`) backed by `fetch` + the org tab's `sid` cookie from the `*.my.salesforce.com` domain (the Salesforce Inspector approach)
+- Browser steps: `chrome.debugger` (Chrome DevTools Protocol, what Playwright uses underneath) on the user's own tab - find elements by running code in the page, act with trusted mouse/keyboard input. Chrome shows a "started debugging this browser" bar while it runs.
+- Recording: our own recorder in the page (Playwright's recorder isn't available in an extension), capturing field labels and button names at click time; reuse the post-processing in `src/engine/record/`
+- The engine must run in a browser: no Node imports in shared engine code; Playwright and file access sit behind interfaces (browser driver, script source)
+
+## The CLI (built first)
+
+Regression testing as a Salesforce CLI (`sf`) plugin. Everything below describes the CLI and the engine it shares with the extension.
 
 ## What it does
 
@@ -85,7 +113,7 @@ steps:
 
 ## Recording (M2) - how it works
 
-- Do NOT build a recorder from scratch. Use Playwright's built-in recorder (codegen / `page.pause()` inspector) in a browser already logged in via frontdoor.
+- (CLI) Do NOT build a recorder from scratch. Use Playwright's built-in recorder (codegen / `page.pause()` inspector) in a browser already logged in via frontdoor.
 - User clicks through the test and adds checks with the recorder's assert tools (visible / text / value).
 - On stop, post-process the raw recording into a replayable YAML test:
   - Replace brittle selectors (dynamic Lightning IDs, deep shadow DOM paths) with Salesforce-aware ones: field label, field API name, button/action label, record page tab names
@@ -116,10 +144,20 @@ steps:
 - **M4:** `sf regress generate` - propose tests from validation rules, flows, approval processes, required fields
 - **M5:** Self-healing - when a replay fails, AI proposes an updated step for the user to approve
 
+M3's remaining live checks, M4 and M5 are paused while the extension is built (CLI work).
+
+### Extension milestones (current focus)
+
+- **E1 - Spike:** bare extension that proves the two risky parts against the dev org: a SOQL query with the tab's session, and a create-via-UI (click New, fill a field, Save) on a Lightning page driven through `chrome.debugger`. Go/no-go for the approach.
+- **E2 - Engine split:** make the shared engine browser-safe; browser-driver interface with a Playwright driver (CLI) and a CDP driver (extension); script source interface (files for the CLI, GitHub for the extension)
+- **E3 - Run from the extension + tasks:** connect a GitHub repo, list scripts, run one on the current org (plan, prod confirmation, run log). Add `kind: task` and task steps (upsert, custom setting values, permission set assignment).
+- **E4 - Create from a description** in the side panel (the M3 AI pipeline, preferring API steps), verified in a sandbox, committed to GitHub
+- **E5 - Record** in the extension
+
 ## Working rules for Claude
 
 - Work milestone by milestone; don't start the next one until the current one runs end to end against the dev org
 - Keep PROGRESS.md up to date: tick items off as they're done, and add gaps or follow-ups as they come up
-- Keep the engine free of CLI dependencies
+- Keep the engine free of CLI dependencies, and (from E2) free of Node and Playwright imports so the extension can use it
 - Write unit tests for every step type
 - Prefer small, readable modules over clever abstractions

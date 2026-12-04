@@ -53,3 +53,6 @@ regress-results/
 
 # local secrets (Anthropic key for create/convert)
 .env
+
+# ForceClaw Steps extension build output
+extension/dist/

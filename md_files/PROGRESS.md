@@ -1,26 +1,45 @@
-# sf-regress progress
+# ForceClaw Steps progress
 
-What's done, what's left, and known gaps. Milestones are defined in [CLAUDE.md](CLAUDE.md).
+What's done, what's left, and known gaps. Milestones and the product direction are defined in [CLAUDE.md](CLAUDE.md).
 Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 
-| Milestone                                          | Status                    | Commit    |
-| -------------------------------------------------- | ------------------------- | --------- |
-| M1 - `sf regress run`: API steps, asserts, cleanup | Done                      | `7887e0c` |
-| M2 - Browser steps, `sf regress record`, JUnit     | Done                      | `b94eb46` |
-| M3 - `sf regress create` / `convert` (AI)          | Built, 2 live checks left | `dcd58d2` |
-| M4 - `sf regress generate` from org metadata       | Not started               |           |
-| M5 - Self-healing failed steps                     | Not started               |           |
+**2026-12-03: direction changed to a Chrome extension, "ForceClaw Steps"**, covering regression tests, deployment tasks and sandbox refresh tasks. The CLI is now a nice-to-have. See CLAUDE.md "Direction".
+
+| Milestone                                           | Status      | Commit |
+| --------------------------------------------------- | ----------- | ------ |
+| E1 - Extension spike (session API call + CDP drive) | In progress |        |
+| E2 - Browser-safe engine, driver interfaces         | Not started |        |
+| E3 - Run from extension, GitHub repo, `kind: task`  | Not started |        |
+| E4 - Create from a description in the extension     | Not started |        |
+| E5 - Record in the extension                        | Not started |        |
+
+CLI milestones:
+
+| Milestone                                          | Status                            | Commit    |
+| -------------------------------------------------- | --------------------------------- | --------- |
+| M1 - `sf regress run`: API steps, asserts, cleanup | Done                              | `7887e0c` |
+| M2 - Browser steps, `sf regress record`, JUnit     | Done                              | `b94eb46` |
+| M3 - `sf regress create` / `convert` (AI)          | Built, 2 live checks left, paused | `dcd58d2` |
+| M4 - `sf regress generate` from org metadata       | Paused                            |           |
+| M5 - Self-healing failed steps                     | Paused                            |           |
 
 ## Next session - pick up here
 
-0. Uncommitted work from 2026-11-12/13 (commit it if not done): `--slow-mo`, failure banner + pause in headed runs, tidier tab hints, `assert.record`. Docs moved from the repo root to `md_files/` (root copies show as deleted in git).
-   - Try `assert.record` live (a Contact test against `regress-dev`; the "Contact Set Default LastName" flow should make a `LastName` check fail with the multi-field error)
-   - Then teach `create` / `convert` to write `assert.record`, then the "which fields to check?" prompt after `record` (see "Expected values" below)
-1. Finish M3's live checks (user runs these in a real terminal):
-   - Answer AI questions interactively: `sf regress create "Big deals should go through approval" --target-org regress-dev`
-   - Convert a real Word test plan: drop a .docx in `tests/drafts/`, run `sf regress convert --target-org regress-dev`
-2. Proposed next improvement: give the AI each object's active flows/triggers, and the visible page text when a browser step fails (see the "Contact Set Default LastName" follow-up below)
-3. Then M4 (`sf regress generate`)
+1. Finish E1: content-script driver that works with Salesforce Inspector etc. still enabled (see Findings under "E1 - spike"), then a Setup page (iframe). Dev loop: `yarn build:extension`, then reload the extension in `chrome://extensions` and reopen the side panel.
+2. Then E2 (engine split), then E3
+
+Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
+
+## E1 - spike
+
+- [x] Side panel detects the org from the active tab, finds the API session (`sid` cookie on `*.my.salesforce.com`), runs SOQL (Organization: name, sandbox or production) - verified live 2026-12-04
+- [x] Create an Account through the Lightning UI via `chrome.debugger` (navigate to new-record form, fill Account Name, click Save, read the Id from the URL), verify it with SOQL, delete it via the API - verified live 2026-12-04, inside a console app (Agentforce Studio)
+- [ ] Try on a Setup page (classic Setup pages load in an iframe)
+
+Findings:
+
+- **`chrome.debugger` can't attach while another extension has an iframe in the page** ("Cannot access a chrome-extension:// URL of different extension"). Salesforce Inspector / Organizer-style extensions do this, and most admins have one, so the debugger can't be the default driver. It worked once those were turned off. Plan: a content-script driver (synthetic events, no conflict, no "debugging" bar) as the default, with the debugger as a fallback for components that need trusted input.
+- Lightning's synthetic shadow DOM throws on `ShadowRoot.getElementById` - match ids by hand when walking the DOM (`extension/src/cdp.ts`).
 
 Housekeeping: CI (`.github/workflows/ci.yml`) builds and runs unit tests on every push. 5 Dependabot PRs opened before CI was replaced still carry the old failing `test.yml` - comment `@dependabot rebase` on each or close them. The `gh` CLI isn't installed locally.
 

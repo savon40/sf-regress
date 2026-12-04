@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ForceClaw Steps</title>
+    <style>
+      body {
+        font: 13px/1.45 system-ui, sans-serif;
+        margin: 0;
+        padding: 12px;
+        color: #1b1b1b;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p.sub {
+        margin: 0 0 12px;
+        color: #666;
+      }
+      #org {
+        padding: 8px;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        margin-bottom: 12px;
+        min-height: 20px;
+      }
+      #org.prod {
+        border-color: #c23934;
+        background: #fdf0ef;
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin-bottom: 8px;
+        padding: 8px;
+        font: inherit;
+        border: 1px solid #0176d3;
+        background: #0176d3;
+        color: #fff;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #fff;
+        color: #0176d3;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      #log {
+        margin-top: 12px;
+        font: 12px/1.4 ui-monospace, monospace;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .ok {
+        color: #2e844a;
+      }
+      .err {
+        color: #c23934;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>ForceClaw Steps</h1>
+    <p class="sub">Spike: prove API access with the tab's session, and driving Lightning through the debugger.</p>
+    <div id="org">Open a Salesforce tab, then click Check org.</div>
+    <button id="check" class="secondary">Check org</button>
+    <button id="create">Create an Account through the UI, then delete it</button>
+    <div id="log"></div>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>
