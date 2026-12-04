@@ -47,6 +47,7 @@ export type RawField = {
   calculated?: boolean;
   deprecatedAndHidden?: boolean;
   referenceTo?: string[];
+  relationshipName?: string | null;
   picklistValues?: Array<{ value: string; label?: string; active?: boolean }>;
   dependentPicklist?: boolean;
   controllerName?: string | null;

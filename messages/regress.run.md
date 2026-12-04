@@ -22,6 +22,10 @@ Refuses to run against a production org unless you pass --allow-production or th
 
   <%= config.bin %> <%= command.id %> --test tests/large-opp.yaml --target-org dev --json
 
+- Watch a browser test run slowly, pausing half a second before each action:
+
+  <%= config.bin %> <%= command.id %> --test tests/update-account-site.yaml --target-org dev --slow-mo 500
+
 # flags.test.summary
 
 Test file to run. Repeat the flag to run several.
@@ -41,6 +45,10 @@ Allow running against a production org.
 # flags.headed.summary
 
 Show the browser window while browser steps run.
+
+# flags.slow-mo.summary
+
+Wait this many milliseconds before each browser action so you can follow along (e.g. 500). Opens the browser window, like --headed.
 
 # flags.results-dir.summary
 

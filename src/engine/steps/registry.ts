@@ -1,5 +1,6 @@
 import { apiCreate, apiDelete, apiQuery, apiTrack, apiUpdate } from './api.js';
 import { assertContains, assertEquals, assertExists, assertNotEquals } from './assert.js';
+import { assertRecord } from './assert-record.js';
 import {
   browserCaptureRecord,
   browserClick,
@@ -25,6 +26,7 @@ const STEP_TYPES: StepType[] = [
   assertNotEquals,
   assertContains,
   assertExists,
+  assertRecord,
   browserGoto,
   browserClick,
   browserFill,

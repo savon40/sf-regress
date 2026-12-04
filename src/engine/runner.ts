@@ -33,6 +33,12 @@ export type RunOptions = {
   browser?: () => Promise<BrowserSession>;
   /** Folder for screenshots of failed steps. No screenshots when unset. */
   resultsDir?: string;
+  /**
+   * Called when a step fails while the test has a browser page open, after the screenshot and
+   * before the page closes and cleanup runs - e.g. to show the error in a visible browser and
+   * wait for the user. Errors it throws are ignored.
+   */
+  onBrowserFailure?: (failure: { page: Page; test: TestDefinition; step: StepResult }) => Promise<void>;
   /** Overridable for tests. */
   now?: () => Date;
   runId?: string;
@@ -140,13 +146,13 @@ export async function runTest(
       // Steps run in order; each may depend on variables set by the previous one.
       // eslint-disable-next-line no-await-in-loop
       const result = await runStep(step, base, ctx);
-      if (result.status === 'failed' && page && options.resultsDir) {
-        // eslint-disable-next-line no-await-in-loop
-        result.screenshot = await screenshot(page, options.resultsDir, `${slug(test.name)}-step${base.index}.png`);
-      }
+      failed = result.status === 'failed';
+      // eslint-disable-next-line no-await-in-loop
+      if (failed && page) result.screenshot = await screenshot(page, options, test, result);
       steps.push(result);
       emit({ type: 'step:end', test, step: result });
-      failed = result.status === 'failed';
+      // eslint-disable-next-line no-await-in-loop
+      if (failed && page) await notifyBrowserFailure(page, options, test, result);
     }
   } catch (e) {
     // runStep catches step errors; this guards against anything unexpected so cleanup still runs.
@@ -215,10 +221,29 @@ async function runStep(
   }
 }
 
-/** Save a screenshot of the test's page; returns the path, or undefined if it couldn't be taken. */
-async function screenshot(page: Promise<{ page: Page }>, dir: string, file: string): Promise<string | undefined> {
+/** Let the caller show a failed step in the open browser (options.onBrowserFailure). Never throws. */
+async function notifyBrowserFailure(
+  page: Promise<{ page: Page }>,
+  options: RunOptions,
+  test: TestDefinition,
+  step: StepResult
+): Promise<void> {
+  if (!options.onBrowserFailure) return;
+  const open = await page.catch(() => undefined);
+  if (open) await options.onBrowserFailure({ page: open.page, test, step }).catch(() => {});
+}
+
+/** Save a screenshot of the failed step's page; returns the path, or undefined if none was taken. */
+async function screenshot(
+  page: Promise<{ page: Page }>,
+  options: RunOptions,
+  test: TestDefinition,
+  step: StepResult
+): Promise<string | undefined> {
+  const dir = options.resultsDir;
+  if (!dir) return undefined;
   try {
-    const path = join(dir, file);
+    const path = join(dir, `${slug(test.name)}-step${step.index}.png`);
     await mkdir(dir, { recursive: true });
     await (await page).page.screenshot({ path, timeout: 10_000 });
     return path;

@@ -35,12 +35,20 @@ async function waitVisible(locator: Locator, target: Target, timeout: number): P
 async function tabHint(page: Page): Promise<string> {
   try {
     const tabs = page.getByRole('tab', { selected: false }).filter({ visible: true });
-    const names = (await tabs.allInnerTexts()).map((t) => t.trim()).filter((t) => t && t.length < 40);
-    const unique = [...new Set(names)].slice(0, 6);
-    return unique.length ? `. Is it on another tab? Not selected: ${unique.join(', ')}` : '';
+    const names = tabNames(await tabs.allInnerTexts());
+    return names.length ? `. Is it on another tab? Not selected: ${names.join(', ')}` : '';
   } catch {
     return '';
   }
+}
+
+/**
+ * Short, distinct tab names from their inner texts. Console tabs span several lines
+ * ("Account\nRecently Viewed | Accounts"); only the first line is the tab's name.
+ */
+export function tabNames(texts: string[]): string[] {
+  const names = texts.map((t) => t.trim().split('\n')[0].trim()).filter((t) => t && t.length < 40);
+  return [...new Set(names)].slice(0, 6);
 }
 
 type ElementLike = { tagName: string; getAttribute(name: string): string | null };

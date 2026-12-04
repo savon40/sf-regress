@@ -20,9 +20,9 @@ export function formatStep(step: StepResult): string {
   if (step.status === 'failed') {
     const where = step.line ? ` [line ${step.line}]` : '';
     const shot = step.screenshot ? `\n       screenshot: ${step.screenshot}` : '';
-    return `${StandardColors.error('✘')}  ${title}${where}\n       ${StandardColors.error(
-      step.error ?? 'failed'
-    )}${shot}`;
+    // Multi-line errors (e.g. every failed field of assert.record) stay indented under the step.
+    const error = (step.error ?? 'failed').split('\n').join('\n       ');
+    return `${StandardColors.error('✘')}  ${title}${where}\n       ${StandardColors.error(error)}${shot}`;
   }
   return `${StandardColors.success('✔')}  ${title}${step.detail ? `  ${step.detail}` : ''}`;
 }

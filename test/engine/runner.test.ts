@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import type { Page } from 'playwright';
 import { parseTest } from '../../src/engine/loader.js';
 import { isProduction, message, runTests, slug, type RunEvent } from '../../src/engine/runner.js';
 import { DEV_ORG, MockOrg, PROD_ORG } from './mock-org.js';
@@ -144,6 +145,58 @@ steps:
       org.orgInfo = PROD_ORG;
       const summary = await runTests([parseTest('allowProduction: true\n' + EXAMPLE)], org, options);
       expect(summary.passed).to.equal(1);
+    });
+  });
+  describe('onBrowserFailure', () => {
+    const BROWSER_TEST = `
+name: Browser test
+steps:
+  - browser.goto: /lightning/page/home
+  - browser.click: { button: Save }
+`;
+    // A page with no goto, so the first browser step fails.
+    const fakePage = (): Page => ({ close: async () => {} } as unknown as Page);
+
+    it('is called with the failed step and its open page, before the page closes', async () => {
+      const page = fakePage();
+      const calls: Array<{ index: number; page: Page }> = [];
+      const summary = await runTests([parseTest(BROWSER_TEST)], new MockOrg(), {
+        ...options,
+        browser: async () => ({ baseUrl: 'http://localhost', newPage: async () => page, close: async () => {} }),
+        onBrowserFailure: async (failure) => {
+          calls.push({ index: failure.step.index, page: failure.page });
+        },
+      });
+      expect(calls).to.have.length(1);
+      expect(calls[0].index).to.equal(1);
+      expect(calls[0].page).to.equal(page);
+      expect(summary.tests[0].steps.map((s) => s.status)).to.deep.equal(['failed', 'skipped']);
+    });
+
+    it('is not called for failures without a browser page, and its errors are ignored', async () => {
+      let called = false;
+      const failing = `
+name: API only
+steps:
+  - assert.equals: { actual: 1, expected: 2 }
+`;
+      await runTests([parseTest(failing)], new MockOrg(), {
+        ...options,
+        onBrowserFailure: async () => {
+          called = true;
+        },
+      });
+      expect(called).to.equal(false);
+
+      const summary = await runTests([parseTest(BROWSER_TEST)], new MockOrg(), {
+        ...options,
+        browser: async () => ({ baseUrl: 'http://localhost', newPage: async () => fakePage(), close: async () => {} }),
+        onBrowserFailure: async () => {
+          throw new Error('banner broke');
+        },
+      });
+      expect(summary.failed).to.equal(1);
+      expect(summary.tests[0].error).to.equal(undefined);
     });
   });
 });

@@ -1,5 +1,5 @@
 import type { Connection } from '@salesforce/core';
-import type { OrgClient, OrgInfo, QueryResult, SfRecord } from './types.js';
+import type { FieldInfo, OrgClient, OrgInfo, QueryResult, SfRecord } from './types.js';
 import type { GlobalObject, MetadataSource, RawDescribe, RawLayouts } from './author/org-context.js';
 
 type SaveResult = {
@@ -14,7 +14,27 @@ type SaveResultLike = SaveResult | SaveResult[];
  * This is the only file in the engine that knows about jsforce.
  */
 export function connectionClient(conn: Connection): OrgClient {
+  // Describes don't change during a run; cache them so repeated asserts on an object cost one call.
+  const fieldCache = new Map<string, Promise<FieldInfo[]>>();
   return {
+    describeFields(sobject): Promise<FieldInfo[]> {
+      const key = sobject.toLowerCase();
+      let fields = fieldCache.get(key);
+      if (!fields) {
+        fields = call(async () => {
+          const result = (await conn.describe(sobject)) as unknown as RawDescribe;
+          return result.fields.map((f) => ({
+            name: f.name,
+            label: f.label,
+            type: f.type,
+            relationshipName: f.relationshipName ?? null,
+          }));
+        });
+        fieldCache.set(key, fields);
+        fields.catch(() => fieldCache.delete(key));
+      }
+      return fields;
+    },
     async create(sobject, fields): Promise<string> {
       const result = await call(() => conn.sobject(sobject).create(fields) as Promise<SaveResultLike>);
       return checkSave(result, `create ${sobject}`);

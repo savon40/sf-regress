@@ -9,6 +9,11 @@ export async function freshToken(org: Org, conn: Connection): Promise<{ instance
 }
 
 /** Browser factory for the engine: logs in with the CLI's existing session when first needed. */
-export function browserFor(org: Org, conn: Connection, headless: boolean): () => Promise<BrowserSession> {
-  return async () => launchFrontdoorSession({ ...(await freshToken(org, conn)), headless });
+export function browserFor(
+  org: Org,
+  conn: Connection,
+  headless: boolean,
+  slowMo?: number
+): () => Promise<BrowserSession> {
+  return async () => launchFrontdoorSession({ ...(await freshToken(org, conn)), headless, slowMo });
 }

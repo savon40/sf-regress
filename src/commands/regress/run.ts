@@ -12,10 +12,13 @@ import {
   TestFileError,
   toJUnitXml,
   type RunEvent,
+  type RunOptions,
   type RunSummary,
   type TestDefinition,
 } from '../../engine/index.js';
+import { showFailureBanner } from '../../browser/failure-banner.js';
 import { browserFor } from '../../cli/org-browser.js';
+import { waitForEnterOrClose } from '../../cli/pause.js';
 import { displayPath, formatTestResult } from '../../cli/output.js';
 
 Messages.importMessagesDirectoryFromMetaUrl(import.meta.url);
@@ -54,6 +57,11 @@ export default class RegressRun extends SfCommand<RegressRunResult> {
       summary: messages.getMessage('flags.headed.summary'),
       default: false,
     }),
+    'slow-mo': Flags.integer({
+      summary: messages.getMessage('flags.slow-mo.summary'),
+      min: 0,
+      default: 0,
+    }),
     'results-dir': Flags.directory({
       summary: messages.getMessage('flags.results-dir.summary'),
       default: 'regress-results',
@@ -86,12 +94,16 @@ export default class RegressRun extends SfCommand<RegressRunResult> {
     }
     this.log('');
 
+    // --slow-mo implies --headed: slowing down a hidden browser is pointless.
+    const headed = flags.headed || Boolean(flags['slow-mo']);
     const summary = await runTests(tests, client, {
       allowProduction: flags['allow-production'],
       resultsDir: flags['results-dir'],
       onEvent: (event) => this.print(event),
       // Opened only if a test has browser steps. Logs in with the CLI's existing session.
-      browser: browserFor(targetOrg, conn, !flags.headed),
+      browser: browserFor(targetOrg, conn, !headed, flags['slow-mo']),
+      // Someone is watching: show the error in the browser and keep it open until they're done.
+      onBrowserFailure: headed ? (failure): Promise<void> => this.pauseOnFailure(failure) : undefined,
     });
 
     if (flags.junit) {
@@ -142,6 +154,28 @@ export default class RegressRun extends SfCommand<RegressRunResult> {
       throw new SfError(messages.getMessage('error.noTests', [suite ? ` with tag "${suite}"` : '']), 'NoTests');
     }
     return selected;
+  }
+
+  private async pauseOnFailure({
+    page,
+    test,
+    step,
+  }: Parameters<NonNullable<RunOptions['onBrowserFailure']>>[0]): Promise<void> {
+    const where = [step.type, step.line ? `line ${step.line}` : undefined].filter(Boolean).join(', ');
+    const title = `${test.name}: step ${step.index} failed (${where})`;
+    // Only wait when someone can press Enter; never block CI or --json runs.
+    const interactive = Boolean(process.stdin.isTTY) && !this.jsonEnabled();
+    const hint = interactive
+      ? 'Press Enter in the terminal (or close this window) to clean up and continue.'
+      : 'Continuing with cleanup.';
+    await showFailureBanner(page, { title, detail: step.error ?? 'Step failed', hint }).catch(() => {});
+    if (!interactive) return;
+
+    this.log(StandardColors.error(`✘ ${title}`));
+    this.log(StandardColors.error(`  ${step.error ?? ''}`));
+    this.log('  The browser is paused on the failure. Press Enter (or close the window) to clean up and continue.');
+    await waitForEnterOrClose(page);
+    this.log('');
   }
 
   private print(event: RunEvent): void {

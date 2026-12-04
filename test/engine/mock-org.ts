@@ -1,4 +1,4 @@
-import type { OrgClient, OrgInfo, QueryResult, SfRecord } from '../../src/engine/types.js';
+import type { FieldInfo, OrgClient, OrgInfo, QueryResult, SfRecord } from '../../src/engine/types.js';
 
 export const DEV_ORG: OrgInfo = {
   orgId: '00D000000000001',
@@ -28,6 +28,8 @@ export class MockOrg implements OrgClient {
   public orgInfo: OrgInfo = DEV_ORG;
   /** Override to answer queries yourself. */
   public onQuery?: (soql: string) => QueryResult;
+  /** Set to describe objects' fields (assert.record uses it for labels and typo checks). */
+  public describeFields?: (sobject: string) => Promise<FieldInfo[]>;
   /** Make the next matching operation throw. */
   public failNext?: { op: Call['op']; sobject?: string; error: string };
   private counter = 0;

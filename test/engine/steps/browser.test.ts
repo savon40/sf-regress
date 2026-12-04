@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect } from 'chai';
 import { chromium, type Browser, type Page } from 'playwright';
+import { tabNames } from '../../../src/engine/steps/browser.js';
 import { expectFailure, harness, runStep, type Harness } from './helpers.js';
 import { CONSOLE_NEW_ACCOUNT, NEW_ACCOUNT_MODAL, RECORD_PAGE } from './lightning-fixture.js';
 
@@ -82,6 +83,12 @@ describe('browser steps', function () {
     it('fails clearly when nothing visible matches', async () => {
       const message = await expectFailure(runStep(h, 'browser.click', { button: 'Delete', ...short }));
       expect(message).to.equal('Could not find a visible button "Delete" within 1s');
+    });
+
+    it('names unselected tabs by their first line only (console tabs span several lines)', () => {
+      expect(
+        tabNames(['Home\nHome', 'Account\nRecently Viewed | Accounts', 'Related', ' Chatter ', 'Related', ''])
+      ).to.deep.equal(['Home', 'Account', 'Related', 'Chatter']);
     });
 
     it('rejects a target with no kind or two kinds', async () => {

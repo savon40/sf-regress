@@ -48,6 +48,19 @@ export type OrgClient = {
   getOrgInfo(): Promise<OrgInfo>;
   /** Object API names and labels (optional; used when post-processing recordings). */
   describeObjects?(): Promise<Array<{ name: string; label: string }>>;
+  /**
+   * An object's fields (optional; used by assert.record to accept field labels and catch
+   * misspelled names). Without it, field names are used as written.
+   */
+  describeFields?(sobject: string): Promise<FieldInfo[]>;
+};
+
+export type FieldInfo = {
+  name: string;
+  label: string;
+  type: string;
+  /** For lookups: the name used in parent paths, e.g. "Account" in "Account.Name". */
+  relationshipName?: string | null;
 };
 
 /** A test after YAML parsing and validation, before any variables are resolved. */
