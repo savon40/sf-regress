@@ -5,13 +5,13 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 
 **2026-12-03: direction changed to a Chrome extension, "ForceClaw Steps"**, covering regression tests, deployment tasks and sandbox refresh tasks. The CLI is now a nice-to-have. See CLAUDE.md "Direction".
 
-| Milestone                                           | Status      | Commit |
-| --------------------------------------------------- | ----------- | ------ |
-| E1 - Extension spike (session API call + CDP drive) | In progress |        |
-| E2 - Browser-safe engine, driver interfaces         | Not started |        |
-| E3 - Run from extension, GitHub repo, `kind: task`  | Not started |        |
-| E4 - Create from a description in the extension     | Not started |        |
-| E5 - Record in the extension                        | Not started |        |
+| Milestone                                           | Status      | Commit    |
+| --------------------------------------------------- | ----------- | --------- |
+| E1 - Extension spike (session API call + CDP drive) | Done        | `ff66715` |
+| E2 - Browser-safe engine, driver interfaces         | Not started |           |
+| E3 - Run from extension, GitHub repo, `kind: task`  | Not started |           |
+| E4 - Create from a description in the extension     | Not started |           |
+| E5 - Record in the extension                        | Not started |           |
 
 CLI milestones:
 
@@ -25,17 +25,17 @@ CLI milestones:
 
 ## Next session - pick up here
 
-1. Finish E1: content-script driver that works with Salesforce Inspector etc. still enabled (see Findings under "E1 - spike"), then a Setup page (iframe). Dev loop: `yarn build:extension`, then reload the extension in `chrome://extensions` and reopen the side panel.
-2. Then E2 (engine split), then E3
+1. E2: make the shared engine browser-safe (no Node/Playwright imports), browser-driver interface (Playwright for the CLI, the extension's content-script/debugger drivers), script source interface (files / GitHub). Dev loop: `yarn build:extension`, reopen the side panel (reload the extension in `chrome://extensions` only when `manifest.json` changes).
+2. Then E3 (run scripts from a GitHub repo in the extension, `kind: task`)
 
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
 
-## E1 - spike
+## E1 - spike (done)
 
 - [x] Side panel detects the org from the active tab, finds the API session (`sid` cookie on `*.my.salesforce.com`), runs SOQL (Organization: name, sandbox or production) - verified live 2026-12-04
 - [x] Create an Account through the Lightning UI via `chrome.debugger` (navigate to new-record form, fill Account Name, click Save, read the Id from the URL), verify it with SOQL, delete it via the API - verified live 2026-12-04, inside a console app (Agentforce Studio)
 - [x] Content-script driver (`extension/src/content-driver.ts`, shared in-page code in `extension/src/page.ts`): same create/verify/delete spike passed with Salesforce Inspector enabled - verified live 2026-12-04. Lightning accepted simulated input (native value setter + input/change events, pointer/mouse/click events)
-- [ ] Try on a Setup page (classic Setup pages load in an iframe) - "Find the New button on a Setup page" in the side panel
+- [x] Setup page: found the New button inside Setup > Custom Settings' classic iframe (`/setup/ui/listCustomSettings.apexp`) - verified live 2026-12-04
 
 Findings:
 
