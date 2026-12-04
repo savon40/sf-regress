@@ -34,11 +34,13 @@ Paused CLI work, for later: try `assert.record` live (the "Contact Set Default L
 
 - [x] Side panel detects the org from the active tab, finds the API session (`sid` cookie on `*.my.salesforce.com`), runs SOQL (Organization: name, sandbox or production) - verified live 2026-12-04
 - [x] Create an Account through the Lightning UI via `chrome.debugger` (navigate to new-record form, fill Account Name, click Save, read the Id from the URL), verify it with SOQL, delete it via the API - verified live 2026-12-04, inside a console app (Agentforce Studio)
-- [ ] Try on a Setup page (classic Setup pages load in an iframe)
+- [x] Content-script driver (`extension/src/content-driver.ts`, shared in-page code in `extension/src/page.ts`): same create/verify/delete spike passed with Salesforce Inspector enabled - verified live 2026-12-04. Lightning accepted simulated input (native value setter + input/change events, pointer/mouse/click events)
+- [ ] Try on a Setup page (classic Setup pages load in an iframe) - "Find the New button on a Setup page" in the side panel
 
 Findings:
 
-- **`chrome.debugger` can't attach while another extension has an iframe in the page** ("Cannot access a chrome-extension:// URL of different extension"). Salesforce Inspector / Organizer-style extensions do this, and most admins have one, so the debugger can't be the default driver. It worked once those were turned off. Plan: a content-script driver (synthetic events, no conflict, no "debugging" bar) as the default, with the debugger as a fallback for components that need trusted input.
+- **`chrome.debugger` can't attach while another extension has an iframe in the page** ("Cannot access a chrome-extension:// URL of different extension"). Salesforce Inspector / Organizer-style extensions do this, and most admins have one, so the debugger can't be the default driver. It worked once those were turned off. Solved: the content-script driver is the default; the debugger driver stays as a fallback for components that need trusted input.
+- Changing `manifest.json` (e.g. permissions) needs the extension reloaded in `chrome://extensions` - once it didn't take and a remove + Load unpacked was needed. Code-only changes just need the side panel reopened.
 - Lightning's synthetic shadow DOM throws on `ShadowRoot.getElementById` - match ids by hand when walking the DOM (`extension/src/cdp.ts`).
 
 Housekeeping: CI (`.github/workflows/ci.yml`) builds and runs unit tests on every push. 5 Dependabot PRs opened before CI was replaced still carry the old failing `test.yml` - comment `@dependabot rebase` on each or close them. The `gh` CLI isn't installed locally.

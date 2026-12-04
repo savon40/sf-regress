@@ -3,9 +3,21 @@
   "name": "ForceClaw Steps",
   "version": "0.0.1",
   "description": "Saved, repeatable Salesforce steps: regression tests, deployment tasks and sandbox refresh tasks.",
-  "permissions": ["sidePanel", "cookies", "debugger", "tabs", "storage"],
-  "host_permissions": ["https://*.salesforce.com/*", "https://*.force.com/*", "https://*.salesforce-setup.com/*"],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "side_panel": { "default_path": "sidepanel.html" },
-  "action": { "default_title": "Open ForceClaw Steps" }
+  "permissions": ["sidePanel", "cookies", "scripting", "webNavigation", "debugger", "tabs", "storage"],
+  "host_permissions": [
+    "https://*.salesforce.com/*",
+    "https://*.force.com/*",
+    "https://*.salesforce-setup.com/*",
+    "https://*.visualforce.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Open ForceClaw Steps"
+  }
 }
