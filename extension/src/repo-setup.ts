@@ -1,0 +1,87 @@
+/**
+ * The layout of a scripts repo, and the starter files the extension writes into an empty one.
+ */
+
+export type ScriptGroup = { key: string; title: string; folder: string };
+
+/** Folders the side panel groups scripts by. Anything else that is YAML shows under "Other scripts". */
+export const GROUPS: ScriptGroup[] = [
+  { key: 'tests', title: 'Regression tests', folder: 'tests/' },
+  { key: 'deploy', title: 'Deployment tasks', folder: 'tasks/deploy/' },
+  { key: 'refresh', title: 'Sandbox refresh tasks', folder: 'tasks/refresh/' },
+];
+
+export function groupOf(path: string): ScriptGroup {
+  return GROUPS.find((g) => path.startsWith(g.folder)) ?? { key: 'other', title: 'Other scripts', folder: '' };
+}
+
+/** "tasks/deploy/imdrf-record-type-ids.yaml" -> "imdrf-record-type-ids" (relative to its group folder). */
+export function displayName(path: string): string {
+  const group = groupOf(path);
+  return path.slice(group.folder.length).replace(/\.ya?ml$/i, '');
+}
+
+const README = `# Salesforce scripts for ForceClaw Steps
+
+This repo holds saved, repeatable Salesforce steps. The ForceClaw Steps Chrome extension reads
+them from here and runs them against the org open in your browser tab.
+
+| Folder | What goes there | After a run |
+| --- | --- | --- |
+| \`tests/\` | Regression tests: do things in the org and check the results | Records the test created are deleted |
+| \`tasks/deploy/\` | Manual deployment steps (custom settings, permission set assignments, ...), run in QA, then UAT, then Prod | Changes are kept |
+| \`tasks/refresh/\` | Steps to run after a sandbox refresh (custom settings, named credentials, ...) | Changes are kept |
+
+Each script is one YAML file, reviewed like code. Write them by hand for now; creating them in the
+extension (describe in plain English, or record yourself doing it) is coming.
+
+## Setup (for each person)
+
+1. Install the ForceClaw Steps Chrome extension.
+2. Create a fine-grained GitHub token with **Contents: Read and write** on this repo only
+   (the extension links to a pre-filled form).
+3. Open the extension's side panel on a Salesforce tab and paste the repo name and token.
+
+The token stays in your browser. Salesforce access uses the session of the tab you are logged in
+to - no Salesforce passwords are stored anywhere.
+
+## Safety
+
+- Production orgs only run saved scripts, after showing the plan and asking you to type the org's name.
+- Never put passwords or client secrets in a script. Scripts ask for secrets when they run.
+`;
+
+const EXAMPLE_TEST = `name: New account through the UI
+description: Creates an Account on the New Account form, checks it was saved, then deletes it.
+tags: [example]
+params:
+  accountName: 'ForceClaw Steps $run.id'
+steps:
+  - browser.goto: /lightning/o/Account/new
+  - browser.fill: { field: Account Name, value: $accountName }
+  - browser.click: { button: Save }
+  - browser.captureRecord: acct
+  - assert.record:
+      sobject: Account
+      id: $acct.Id
+      values: { Name: $accountName }
+`;
+
+const DEPLOY_README = `# Deployment tasks
+
+Manual steps a deployment needs, saved once (usually while doing them in QA) and run again in UAT
+and Prod. Typical: custom setting values, permission set assignments, record type ids in settings.
+`;
+
+const REFRESH_README = `# Sandbox refresh tasks
+
+Steps to run after a sandbox is refreshed: custom setting values, named credential endpoints,
+integration users' emails, scheduled jobs, and so on.
+`;
+
+export const STARTER_FILES: Array<{ path: string; content: string }> = [
+  { path: 'README.md', content: README },
+  { path: 'tests/example-new-account.yaml', content: EXAMPLE_TEST },
+  { path: 'tasks/deploy/README.md', content: DEPLOY_README },
+  { path: 'tasks/refresh/README.md', content: REFRESH_README },
+];

@@ -9,7 +9,7 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 | --------------------------------------------------- | ----------- | --------- |
 | E1 - Extension spike (session API call + CDP drive) | Done        | `ff66715` |
 | E2 - Browser-safe engine, driver interfaces         | Done        | `c1c0ac9` |
-| E3 - Run from extension, GitHub repo, `kind: task`  | Not started |           |
+| E3 - Run from extension, GitHub repo, `kind: task`  | In progress |           |
 | E4 - Create from a description in the extension     | Not started |           |
 | E5 - Record in the extension                        | Not started |           |
 
@@ -25,10 +25,22 @@ CLI milestones:
 
 ## Next session - pick up here
 
-1. E3: GitHub repo connection + script list in the side panel, `kind: task` (no cleanup, idempotent steps, run log), production plan + typed confirmation (the side panel refuses production for now). While there, try a picklist/lookup test live (see E2).
+1. E3 part 2: `kind: task` (no cleanup, idempotent steps `api.upsert` / custom setting values / permission set assignment, run log) and the production plan + typed confirmation. Test repo: `savon40/forceclaw-steps`.
 2. Then E4 (create from a description in the extension)
 
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
+
+## E3 - run saved scripts from GitHub (in progress)
+
+Repo layout: `tests/` (regression tests), `tasks/deploy/` (deployment tasks), `tasks/refresh/` (sandbox refresh tasks); other YAML shows as "Other scripts".
+
+- [x] Setup screen in the side panel when no repo is connected: 1) open GitHub's new-repo page (private, named `forceclaw-steps`), 2) open a pre-filled fine-grained token form (GitHub template URL: name, description, 90-day expiry, `contents=write`, owner), 3) paste repo + token, Connect. Checks access and write permission, warns on public repos (`extension/src/github.ts`, `settings.ts`)
+- [x] Empty repo gets starter files: README (layout, setup per person, safety), `tests/example-new-account.yaml`, READMEs in `tasks/deploy/` and `tasks/refresh/` (`extension/src/repo-setup.ts`). The README is the onboarding doc that stays with the scripts
+- [x] Main view lists the repo's scripts grouped by folder; select one to see its name/description/YAML and run it on the current org. Settings (change repo/token, disconnect), Refresh. Pasting a script still works ("Paste a script instead")
+- [x] Live check 2026-12-04: created private repo `savon40/forceclaw-steps` + fine-grained token through the setup screen (pre-filled form worked), Connect added the starter files, ran `tests/example-new-account.yaml` from the list against `regress-dev` - passed
+- [ ] `kind: task`: no cleanup, idempotent steps (`api.upsert`, custom setting values, then permission set assignment), run log
+- [ ] Production: show the plan, typed confirmation of the org name, then run (side panel refuses production for now)
+- Later: onboarding also in the Chrome Web Store listing / a docs page; GitHub App sign-in instead of a pasted token; secrets manager
 
 ## E2 - browser-safe engine (done)
 

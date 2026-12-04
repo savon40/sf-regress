@@ -12,38 +12,43 @@
       }
       h1 {
         font-size: 15px;
-        margin: 0 0 4px;
+        margin: 0 0 8px;
       }
-      p.sub {
-        margin: 0 0 12px;
+      h2 {
+        font-size: 13px;
+        margin: 16px 0 6px;
+      }
+      p {
+        margin: 4px 0 8px;
+      }
+      .muted {
         color: #666;
       }
-      #org {
-        padding: 8px;
-        border: 1px solid #ddd;
-        border-radius: 6px;
-        margin-bottom: 8px;
-        min-height: 20px;
-        white-space: pre-wrap;
+      [hidden] {
+        display: none !important;
       }
-      #org.prod {
-        border-color: #c23934;
-        background: #fdf0ef;
+      ol.steps {
+        padding-left: 18px;
+        margin: 0;
       }
-      label {
-        display: block;
-        margin: 12px 0 4px;
-        font-weight: 600;
+      ol.steps > li {
+        margin-bottom: 14px;
       }
+      input[type='text'],
+      input[type='password'],
       textarea {
         display: block;
         box-sizing: border-box;
         width: 100%;
-        height: 260px;
-        padding: 8px;
-        font: 12px/1.4 ui-monospace, monospace;
+        padding: 6px 8px;
+        font: inherit;
         border: 1px solid #ccc;
         border-radius: 6px;
+        margin-top: 4px;
+      }
+      textarea {
+        height: 220px;
+        font: 12px/1.4 ui-monospace, monospace;
         resize: vertical;
       }
       button {
@@ -62,11 +67,92 @@
         background: #fff;
         color: #0176d3;
       }
+      button.link {
+        display: inline;
+        width: auto;
+        margin: 0;
+        padding: 0;
+        border: none;
+        background: none;
+        color: #0176d3;
+      }
       button:disabled {
         opacity: 0.5;
         cursor: default;
       }
-      #log {
+      #org {
+        padding: 8px;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        min-height: 20px;
+        white-space: pre-wrap;
+      }
+      #org.prod {
+        border-color: #c23934;
+        background: #fdf0ef;
+      }
+      .repo-bar {
+        margin-top: 12px;
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+      }
+      .repo-bar .name {
+        font-weight: 600;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .group h3 {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #555;
+        margin: 14px 0 4px;
+      }
+      .script {
+        display: block;
+        width: 100%;
+        text-align: left;
+        margin: 2px 0;
+        padding: 6px 8px;
+        background: #fff;
+        color: #1b1b1b;
+        border: 1px solid #e2e2e2;
+        border-radius: 6px;
+      }
+      .script.selected {
+        border-color: #0176d3;
+        background: #eef4ff;
+      }
+      #selected {
+        margin-top: 12px;
+        padding: 10px;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+      }
+      #selected .title {
+        font-weight: 600;
+      }
+      pre {
+        font: 12px/1.4 ui-monospace, monospace;
+        white-space: pre-wrap;
+        background: #f6f6f6;
+        padding: 8px;
+        border-radius: 6px;
+        max-height: 240px;
+        overflow: auto;
+      }
+      details {
+        margin-top: 12px;
+      }
+      summary {
+        cursor: pointer;
+        color: #0176d3;
+      }
+      #log,
+      #setup-log {
         margin-top: 12px;
         font: 12px/1.4 ui-monospace, monospace;
         white-space: pre-wrap;
@@ -85,13 +171,66 @@
   </head>
   <body>
     <h1>ForceClaw Steps</h1>
-    <p class="sub">Run a saved test or task on the org in this tab. Paste its YAML below.</p>
-    <div id="org">Open a Salesforce tab, then click Check org.</div>
-    <button id="check" class="secondary">Check org</button>
-    <label for="yaml">Script (YAML)</label>
-    <textarea id="yaml" spellcheck="false"></textarea>
-    <button id="run">Run on this org</button>
-    <div id="log"></div>
+
+    <section id="setup" hidden>
+      <p class="muted">
+        Your tests and tasks live in a GitHub repo, so they are saved and reviewed like code. Connect one to start.
+      </p>
+      <ol class="steps">
+        <li>
+          <strong>Create a private repo for your scripts</strong> (or use one you already have).
+          <button id="open-new-repo" class="secondary">Open GitHub: new repo</button>
+          <input id="repo" type="text" placeholder="owner/repo or the repo's URL" autocomplete="off" />
+        </li>
+        <li>
+          <strong>Create a token for the extension.</strong> The form opens pre-filled: under
+          <em>Repository access</em> choose <em>Only select repositories</em> and pick your scripts repo, then
+          <em>Generate token</em> and copy it.
+          <button id="open-new-token" class="secondary">Open GitHub: new token</button>
+          <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" />
+        </li>
+        <li>
+          <strong>Connect.</strong> If the repo is empty, the extension adds the folders, a README and an example test.
+          <button id="connect">Connect</button>
+          <button id="cancel-setup" class="secondary" hidden>Cancel</button>
+          <button id="disconnect" class="link" hidden>Disconnect this browser from the repo</button>
+        </li>
+      </ol>
+      <p class="muted">The token stays in this browser. Salesforce access uses the tab you are logged in to.</p>
+      <div id="setup-log"></div>
+    </section>
+
+    <section id="main" hidden>
+      <div id="org">Open a Salesforce tab, then click Check org.</div>
+      <button id="check" class="secondary">Check org</button>
+
+      <div class="repo-bar">
+        <span class="name" id="repo-name"></span>
+        <button id="refresh" class="link">Refresh</button>
+        <button id="settings" class="link">Settings</button>
+      </div>
+      <div id="scripts"></div>
+
+      <div id="selected" hidden>
+        <div class="title" id="sel-title"></div>
+        <div class="muted" id="sel-path"></div>
+        <p id="sel-desc"></p>
+        <button id="run-selected">Run on this org</button>
+        <details>
+          <summary>Show the script</summary>
+          <pre id="sel-yaml"></pre>
+        </details>
+      </div>
+
+      <details id="scratch">
+        <summary>Paste a script instead</summary>
+        <textarea id="yaml" spellcheck="false"></textarea>
+        <button id="run-scratch">Run pasted script on this org</button>
+      </details>
+
+      <div id="log"></div>
+    </section>
+
     <script type="module" src="sidepanel.js"></script>
   </body>
 </html>
