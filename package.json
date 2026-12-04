@@ -19,7 +19,7 @@
     "@types/chrome": "^0.3.9",
     "esbuild": "^0.28.2",
     "eslint": "^10.12.0",
-    "eslint-plugin-sf-plugin": "^3.0.1",
+    "eslint-plugin-sf-plugin": "^3.0.4",
     "oclif": "^6.0.8",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
