@@ -1,48 +1,56 @@
-import { DebuggerDriver } from './cdp.js';
-import { ContentDriver } from './content-driver.js';
-import type { Driver } from './driver.js';
-import { findSession, isProduction, orgInfo, query, rest, type OrgInfo, type OrgSession } from './org.js';
+import { parseTest, TestFileError } from '../../src/engine/loader.js';
+import { isProduction, runTests, type RunEvent } from '../../src/engine/runner.js';
+import type { OrgClient, OrgInfo, StepResult } from '../../src/engine/types.js';
+import { findSession, orgClient, type OrgSession } from './org.js';
+import { tabSession } from './tab-transport.js';
 
 const orgBox = document.getElementById('org') as HTMLDivElement;
 const logBox = document.getElementById('log') as HTMLDivElement;
-const driverSelect = document.getElementById('driver') as HTMLSelectElement;
-const buttons = Array.from(document.querySelectorAll('button'));
+const yamlBox = document.getElementById('yaml') as HTMLTextAreaElement;
 const checkButton = document.getElementById('check') as HTMLButtonElement;
-const createButton = document.getElementById('create') as HTMLButtonElement;
-const setupButton = document.getElementById('setup') as HTMLButtonElement;
+const runButton = document.getElementById('run') as HTMLButtonElement;
+const buttons = [checkButton, runButton];
 
-function log(message: string, tone: 'ok' | 'err' | '' = ''): void {
+const STORAGE_KEY = 'scriptYaml';
+
+const EXAMPLE = `name: New account through the UI
+params:
+  accountName: 'ForceClaw Steps $run.id'
+steps:
+  - browser.goto: /lightning/o/Account/new
+  - browser.fill: { field: Account Name, value: $accountName }
+  - browser.click: { button: Save }
+  - browser.captureRecord: acct
+  - assert.record:
+      sobject: Account
+      id: $acct.Id
+      values: { Name: $accountName }
+`;
+
+type Tone = 'ok' | 'err' | 'dim' | '';
+
+function log(message: string, tone: Tone = ''): void {
   const line = document.createElement('div');
-  line.textContent = `${new Date().toLocaleTimeString()}  ${message}`;
+  line.textContent = message;
   if (tone) line.className = tone;
   logBox.append(line);
+  line.scrollIntoView({ block: 'nearest' });
 }
 
-async function activeTab(): Promise<chrome.tabs.Tab> {
+async function connect(): Promise<{ tab: chrome.tabs.Tab; session: OrgSession; client: OrgClient; org: OrgInfo }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error('No active tab.');
-  return tab;
-}
-
-async function connect(): Promise<{ tab: chrome.tabs.Tab; session: OrgSession; info: OrgInfo }> {
-  const tab = await activeTab();
   const session = await findSession(tab.url);
-  const info = await orgInfo(session);
-  const prod = isProduction(info);
+  const client = orgClient(session);
+  const org = await client.getOrgInfo();
+  const prod = isProduction(org);
   orgBox.className = prod ? 'prod' : '';
-  orgBox.textContent = `${info.name} (${info.id}) - ${
-    prod ? 'PRODUCTION' : info.isSandbox ? 'sandbox' : info.organizationType
-  }\nAPI: ${session.apiOrigin}`;
-  orgBox.style.whiteSpace = 'pre-wrap';
-  return { tab, session, info };
+  const kind = prod ? 'PRODUCTION' : org.isSandbox ? 'sandbox' : org.organizationType;
+  orgBox.textContent = `${org.name} (${org.orgId}) - ${kind}\n${org.username ?? 'unknown user'}`;
+  return { tab, session, client, org };
 }
 
-function makeDriver(tabId: number): Driver {
-  return driverSelect.value === 'debugger' ? new DebuggerDriver(tabId) : new ContentDriver(tabId);
-}
-
-/** Runs an action with the buttons disabled, logging any error. */
-async function guarded(button: HTMLButtonElement, action: () => Promise<void>): Promise<void> {
+async function guarded(action: () => Promise<void>): Promise<void> {
   for (const b of buttons) b.disabled = true;
   try {
     await action();
@@ -50,80 +58,69 @@ async function guarded(button: HTMLButtonElement, action: () => Promise<void>): 
     log(error instanceof Error ? error.message : String(error), 'err');
   } finally {
     for (const b of buttons) b.disabled = false;
-    button.blur();
   }
 }
 
-/** Connects to the org, refuses production, and runs `body` with a started driver. */
-async function withDriver(body: (driver: Driver, session: OrgSession) => Promise<void>): Promise<void> {
-  const { tab, session, info } = await connect();
-  if (isProduction(info)) throw new Error('This spike only runs against sandboxes and Developer Edition orgs.');
-  const driver = makeDriver(tab.id!);
-  log(`Using the ${driver.label} driver.`);
-  await driver.start();
-  try {
-    await body(driver, session);
-  } finally {
-    await driver.stop();
+function stepLine(step: StepResult): { text: string; tone: Tone } {
+  const mark = step.status === 'passed' ? '✓' : step.status === 'failed' ? '✗' : '-';
+  const name = step.name ? `${step.name} (${step.type})` : step.type;
+  const detail = step.detail ? `  ${step.detail}` : '';
+  const error = step.error ? `\n    ${step.error}` : '';
+  const tone: Tone = step.status === 'passed' ? 'ok' : step.status === 'failed' ? 'err' : 'dim';
+  return { text: `${mark} ${step.index}. ${name}${detail}${error}`, tone };
+}
+
+function onEvent(event: RunEvent): void {
+  if (event.type === 'test:start') log(`▶ ${event.test.name}`);
+  if (event.type === 'step:end') {
+    const { text, tone } = stepLine(event.step);
+    log(text, tone);
+  }
+  if (event.type === 'test:end') {
+    const { result } = event;
+    if (result.error) log(result.error, 'err');
+    for (const d of result.cleanup.deleted) log(`  cleaned up ${d.sobject} ${d.id}`, 'dim');
+    for (const e of result.cleanup.errors) log(`  could not clean up ${e.sobject} ${e.id}: ${e.error}`, 'err');
+    const seconds = (result.durationMs / 1000).toFixed(1);
+    log(
+      result.status === 'passed' ? `Passed in ${seconds}s` : `Failed after ${seconds}s`,
+      result.status === 'passed' ? 'ok' : 'err'
+    );
   }
 }
 
 checkButton.addEventListener('click', () =>
-  guarded(checkButton, async () => {
-    const { session } = await connect();
-    const users = await query<{ Id: string }>(session, 'SELECT Id FROM User WHERE IsActive = true');
-    log(`API works with the tab's session: ${users.totalSize} active users.`, 'ok');
+  guarded(async () => {
+    const { org } = await connect();
+    log(`Connected to ${org.name} as ${org.username ?? 'unknown user'}.`, 'ok');
   })
 );
 
-createButton.addEventListener('click', () =>
-  guarded(createButton, () =>
-    withDriver(async (driver, session) => {
-      const name = `ForceClaw Steps spike ${Date.now()}`;
-      let accountId: string | undefined;
-      try {
-        log('Opening the New Account form...');
-        await driver.navigate(`${session.uiOrigin}/lightning/o/Account/new`);
-        await driver.fill({ kind: 'field', name: 'Account Name' }, name);
-        log(`Filled Account Name: ${name}`);
-        await driver.click({ kind: 'button', name: 'Save' });
-        log('Clicked Save, waiting for the record page...');
-        accountId = await waitForRecordPage(driver);
-        log(`Created through the UI: ${accountId}`, 'ok');
-
-        const check = await query<{ Name: string }>(session, `SELECT Name FROM Account WHERE Id = '${accountId}'`);
-        if (check.records[0]?.Name !== name) {
-          throw new Error(`SOQL check failed: found ${JSON.stringify(check.records)}`);
-        }
-        log('Verified with SOQL: the name matches.', 'ok');
-      } finally {
-        if (accountId) {
-          await rest(session, 'DELETE', `/sobjects/Account/${accountId}`);
-          log(`Deleted ${accountId} through the API.`, 'ok');
-        }
-      }
-      log('Spike passed.', 'ok');
-    })
-  )
+runButton.addEventListener('click', () =>
+  guarded(async () => {
+    logBox.replaceChildren();
+    let test;
+    try {
+      test = parseTest(yamlBox.value, 'script');
+    } catch (error) {
+      if (error instanceof TestFileError)
+        throw new Error(`The script is not valid:\n${error.issues.map((i) => `  - ${i}`).join('\n')}`);
+      throw error;
+    }
+    const { tab, session, client, org } = await connect();
+    if (isProduction(org)) {
+      // Running in production needs a plan and a typed confirmation - coming with saved scripts (E3).
+      throw new Error('This org is production. Running scripts in production is not enabled yet.');
+    }
+    await runTests([test], client, {
+      onEvent,
+      browser: async () => tabSession(tab.id as number, session.uiOrigin),
+    });
+  })
 );
 
-setupButton.addEventListener('click', () =>
-  guarded(setupButton, () =>
-    withDriver(async (driver, session) => {
-      log('Opening Setup > Custom Settings...');
-      await driver.navigate(`${session.uiOrigin}/lightning/setup/CustomSettings/home`);
-      const where = await driver.waitForVisible({ kind: 'button', name: 'New' }, 30_000);
-      log(`Found the New button in ${where}.`, 'ok');
-    })
-  )
-);
-
-async function waitForRecordPage(driver: Driver): Promise<string> {
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    const match = /\/lightning\/r\/Account\/(001\w{12,15})\/view/.exec(await driver.currentPath());
-    if (match) return match[1];
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error('Timed out after 20s waiting for the new record page. Did Save show an error on the page?');
-}
+// Keep the script between panel openings.
+void chrome.storage.local.get(STORAGE_KEY).then((stored) => {
+  yamlBox.value = typeof stored[STORAGE_KEY] === 'string' ? (stored[STORAGE_KEY] as string) : EXAMPLE;
+});
+yamlBox.addEventListener('input', () => void chrome.storage.local.set({ [STORAGE_KEY]: yamlBox.value }));

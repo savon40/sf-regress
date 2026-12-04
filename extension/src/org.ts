@@ -1,10 +1,12 @@
 /**
- * Finds the API session for the org open in a tab and makes REST calls with it.
+ * The org open in a tab: its API session, and an OrgClient (the engine's interface to Salesforce)
+ * that calls the REST API with it.
  *
- * Lightning pages live on *.lightning.force.com, but the session that the REST API accepts is the
- * `sid` cookie on the org's My Domain (*.my.salesforce.com). This is the approach Salesforce
- * Inspector uses. The session id is never logged or shown.
+ * Lightning pages live on *.lightning.force.com, but the session the REST API accepts is the `sid`
+ * cookie on the org's My Domain (*.my.salesforce.com) - the approach Salesforce Inspector uses.
+ * The session id is never logged or shown.
  */
+import type { FieldInfo, OrgClient, OrgInfo, QueryResult, SfRecord } from '../../src/engine/types.js';
 
 const API_VERSION = 'v62.0';
 
@@ -15,8 +17,6 @@ export type OrgSession = {
   apiOrigin: string;
   sessionId: string;
 };
-
-export type QueryResult<T> = { totalSize: number; done: boolean; records: T[] };
 
 const SALESFORCE_HOST = /\.(force\.com|salesforce\.com|salesforce-setup\.com)$/;
 
@@ -33,10 +33,10 @@ export async function findSession(tabUrl: string | undefined): Promise<OrgSessio
     .replace(/\.my\.salesforce-setup\.com$/, '.my.salesforce.com');
   const direct = await getSid(`https://${myDomainHost}`);
   if (direct && myDomainHost.endsWith('.my.salesforce.com')) {
-    return { uiOrigin: url.origin, apiOrigin: `https://${myDomainHost}`, sessionId: direct };
+    return { uiOrigin: lightningOrigin(url), apiOrigin: `https://${myDomainHost}`, sessionId: direct };
   }
 
-  // 2. Fallback: take the org id from the tab's own session and look for a My Domain session of the same org.
+  // 2. Fallback: take the org id from the tab's own session and find a My Domain session of the same org.
   const tabSid = await getSid(url.origin);
   const orgId = tabSid?.split('!')[0];
   if (orgId) {
@@ -44,10 +44,15 @@ export async function findSession(tabUrl: string | undefined): Promise<OrgSessio
     const match = cookies.find((c) => c.value.startsWith(`${orgId}!`) && c.domain.endsWith('.my.salesforce.com'));
     if (match) {
       const host = match.domain.replace(/^\./, '');
-      return { uiOrigin: url.origin, apiOrigin: `https://${host}`, sessionId: match.value };
+      return { uiOrigin: lightningOrigin(url), apiOrigin: `https://${host}`, sessionId: match.value };
     }
   }
   throw new Error('No Salesforce session found for this tab. Log in to the org in this browser, then try again.');
+}
+
+/** Relative paths in tests (/lightning/...) resolve against the Lightning domain, also when the tab is in Setup. */
+function lightningOrigin(url: URL): string {
+  return `https://${url.hostname.replace(/\.my\.salesforce-setup\.com$/, '.lightning.force.com')}`;
 }
 
 async function getSid(origin: string): Promise<string | undefined> {
@@ -55,8 +60,14 @@ async function getSid(origin: string): Promise<string | undefined> {
   return cookie?.value;
 }
 
+type ApiError = { errorCode?: string; message?: string; fields?: string[] };
+
+/** REST call. Errors read like the CLI's: "REQUIRED_FIELD_MISSING: Required fields are missing: [Name]". */
 export async function rest<T>(session: OrgSession, method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${session.apiOrigin}/services/data/${API_VERSION}${path}`, {
+  const url = path.startsWith('/services/')
+    ? `${session.apiOrigin}${path}`
+    : `${session.apiOrigin}/services/data/${API_VERSION}${path}`;
+  const response = await fetch(url, {
     method,
     headers: {
       Authorization: `Bearer ${session.sessionId}`,
@@ -68,49 +79,104 @@ export async function rest<T>(session: OrgSession, method: string, path: string,
   if (response.status === 204) return undefined as T;
   const text = await response.text();
   if (!response.ok) {
-    let message = text;
+    let message = `HTTP ${response.status}: ${text.slice(0, 300)}`;
     try {
-      const errors = JSON.parse(text) as Array<{ errorCode?: string; message?: string }>;
-      message = errors.map((e) => `${e.errorCode ?? 'ERROR'}: ${e.message ?? ''}`).join('; ');
+      const errors = JSON.parse(text) as ApiError[];
+      message = errors
+        .map(
+          (e) => `${e.errorCode ?? 'ERROR'}: ${e.message ?? ''}${e.fields?.length ? ` [${e.fields.join(', ')}]` : ''}`
+        )
+        .join('; ');
     } catch {
       // not JSON - keep the raw text
     }
-    throw new Error(`${method} ${path.split('?')[0]} failed (${response.status}): ${message}`);
+    if (response.status === 401) message = 'The Salesforce session has expired. Reload the org tab and try again.';
+    throw new Error(message);
   }
   return JSON.parse(text) as T;
 }
 
-export function query<T>(session: OrgSession, soql: string): Promise<QueryResult<T>> {
-  return rest<QueryResult<T>>(session, 'GET', `/query?q=${encodeURIComponent(soql)}`);
-}
+type RawQuery = { totalSize: number; done: boolean; records: SfRecord[]; nextRecordsUrl?: string };
 
-export type OrgInfo = {
-  id: string;
-  name: string;
-  isSandbox: boolean;
-  organizationType: string;
-  trialExpirationDate: string | null;
-};
+const MAX_RECORDS = 10_000;
 
-export async function orgInfo(session: OrgSession): Promise<OrgInfo> {
-  const result = await query<{
-    Id: string;
-    Name: string;
-    IsSandbox: boolean;
-    OrganizationType: string;
-    TrialExpirationDate: string | null;
-  }>(session, 'SELECT Id, Name, IsSandbox, OrganizationType, TrialExpirationDate FROM Organization LIMIT 1');
-  const org = result.records[0];
-  return {
-    id: org.Id,
-    name: org.Name,
-    isSandbox: org.IsSandbox,
-    organizationType: org.OrganizationType,
-    trialExpirationDate: org.TrialExpirationDate,
+/** OrgClient for the engine, backed by the tab's session. */
+export function orgClient(session: OrgSession): OrgClient {
+  const fieldCache = new Map<string, Promise<FieldInfo[]>>();
+  const client: OrgClient = {
+    async create(sobject, fields): Promise<string> {
+      const result = await rest<{ id: string }>(session, 'POST', `/sobjects/${encodeURIComponent(sobject)}`, fields);
+      return result.id;
+    },
+    async update(sobject, id, fields): Promise<void> {
+      await rest(session, 'PATCH', `/sobjects/${encodeURIComponent(sobject)}/${encodeURIComponent(id)}`, fields);
+    },
+    async delete(sobject, id): Promise<void> {
+      await rest(session, 'DELETE', `/sobjects/${encodeURIComponent(sobject)}/${encodeURIComponent(id)}`);
+    },
+    async query(soql): Promise<QueryResult> {
+      let page = await rest<RawQuery>(session, 'GET', `/query?q=${encodeURIComponent(soql)}`);
+      const records = [...page.records];
+      while (!page.done && page.nextRecordsUrl && records.length < MAX_RECORDS) {
+        // eslint-disable-next-line no-await-in-loop
+        page = await rest<RawQuery>(session, 'GET', page.nextRecordsUrl);
+        records.push(...page.records);
+      }
+      return { totalSize: page.totalSize, done: page.done, records };
+    },
+    async getOrgInfo(): Promise<OrgInfo> {
+      const result = await client.query(
+        'SELECT Id, Name, OrganizationType, IsSandbox, TrialExpirationDate FROM Organization LIMIT 1'
+      );
+      const org = result.records[0] as {
+        Id: string;
+        Name: string;
+        OrganizationType: string;
+        IsSandbox: boolean;
+        TrialExpirationDate: string | null;
+      };
+      // The running user (for $run.userId and cleaning up records created in the UI).
+      const me =
+        (await rest<{ id: string; username?: string }>(session, 'GET', '/chatter/users/me').catch(() => undefined)) ??
+        (await rest<{ user_id: string; preferred_username?: string }>(session, 'GET', '/services/oauth2/userinfo')
+          .then((u) => ({ id: u.user_id, username: u.preferred_username }))
+          .catch(() => undefined));
+      return {
+        orgId: org.Id,
+        name: org.Name,
+        organizationType: org.OrganizationType,
+        isSandbox: org.IsSandbox,
+        trialExpirationDate: org.TrialExpirationDate,
+        username: me?.username,
+        userId: me?.id,
+        instanceUrl: session.apiOrigin,
+      };
+    },
+    async describeObjects(): Promise<Array<{ name: string; label: string }>> {
+      const result = await rest<{ sobjects: Array<{ name: string; label: string }> }>(session, 'GET', '/sobjects');
+      return result.sobjects.map((s) => ({ name: s.name, label: s.label }));
+    },
+    describeFields(sobject): Promise<FieldInfo[]> {
+      const key = sobject.toLowerCase();
+      let fields = fieldCache.get(key);
+      if (!fields) {
+        fields = rest<{ fields: FieldInfo[] }>(
+          session,
+          'GET',
+          `/sobjects/${encodeURIComponent(sobject)}/describe`
+        ).then((d) =>
+          d.fields.map((f) => ({
+            name: f.name,
+            label: f.label,
+            type: f.type,
+            relationshipName: f.relationshipName ?? null,
+          }))
+        );
+        fieldCache.set(key, fields);
+        fields.catch(() => fieldCache.delete(key));
+      }
+      return fields;
+    },
   };
-}
-
-/** Same rule as the CLI (src/engine/runner.ts): not a sandbox, Developer Edition or trial. */
-export function isProduction(info: OrgInfo): boolean {
-  return !info.isSandbox && info.organizationType !== 'Developer Edition' && !info.trialExpirationDate;
+  return client;
 }

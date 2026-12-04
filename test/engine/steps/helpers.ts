@@ -1,7 +1,7 @@
-import type { Page } from 'playwright';
 import { CleanupTracker } from '../../../src/engine/cleanup.js';
 import { getStepType } from '../../../src/engine/steps/registry.js';
 import type { StepOutput } from '../../../src/engine/steps/step.js';
+import type { BrowserPage } from '../../../src/engine/types.js';
 import { Variables } from '../../../src/engine/variables.js';
 import { DEV_ORG, MockOrg } from '../mock-org.js';
 
@@ -10,11 +10,11 @@ export type Harness = {
   vars: Variables;
   cleanup: CleanupTracker;
   startedAt: Date;
-  page?: Page;
+  page?: BrowserPage;
   baseUrl?: string;
 };
 
-export function harness(page?: Page, baseUrl = 'http://localhost'): Harness {
+export function harness(page?: BrowserPage, baseUrl = 'http://localhost'): Harness {
   return {
     org: new MockOrg(),
     vars: new Variables(() => new Date(2026, 0, 1)),

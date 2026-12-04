@@ -1,16 +1,22 @@
-import type { Locator, Page } from 'playwright';
 import { z } from 'zod';
+import type { BrowserPage } from '../types.js';
 import { looselyEqual } from './assert.js';
 import { variableName } from './api.js';
-import { describeTarget, locate, locateAll, locateForRead, optionsNamed, targetSchema, type Target } from './locate.js';
 import { asText, show, StepFailure, type StepType } from './step.js';
+import { describeTarget, targetSchema, type Target } from './target.js';
+
+/**
+ * browser.* steps. They only talk to a BrowserPage (see ../types.ts), so they run the same with
+ * the CLI's Playwright driver and the extension's in-page driver. Waiting, error messages and
+ * value checks live here; finding and acting on elements is the driver's job.
+ */
 
 /** Default wait for elements and conditions. Lightning pages can be slow to render. */
 export const DEFAULT_TIMEOUT = 30_000;
 
 const timeoutOf = (args: { timeout?: number }): number => args.timeout ?? DEFAULT_TIMEOUT;
 
-/** Poll until check() returns true or the timeout passes. Returns the last check result. */
+/** Poll until check() returns true or the timeout passes. Errors count as false. */
 async function waitUntil(check: () => Promise<boolean>, timeout: number): Promise<boolean> {
   const deadline = Date.now() + timeout;
   for (;;) {
@@ -22,20 +28,18 @@ async function waitUntil(check: () => Promise<boolean>, timeout: number): Promis
   }
 }
 
-async function waitVisible(locator: Locator, target: Target, timeout: number): Promise<void> {
-  try {
-    await locator.waitFor({ state: 'visible', timeout });
-  } catch {
-    const message = `Could not find a visible ${describeTarget(target)} within ${timeout / 1000}s`;
-    throw new StepFailure(message + (await tabHint(locator.page())));
-  }
+function notFound(target: Target, timeout: number, hint: string): StepFailure {
+  return new StepFailure(`Could not find a visible ${describeTarget(target)} within ${timeout / 1000}s${hint}`);
+}
+
+async function waitVisible(page: BrowserPage, target: Target, timeout: number): Promise<void> {
+  if (!(await page.waitVisible(target, timeout))) throw notFound(target, timeout, await tabHint(page));
 }
 
 /** Fields often live on a tab that isn't open (e.g. Details). Name the unselected tabs to help. */
-async function tabHint(page: Page): Promise<string> {
+async function tabHint(page: BrowserPage): Promise<string> {
   try {
-    const tabs = page.getByRole('tab', { selected: false }).filter({ visible: true });
-    const names = tabNames(await tabs.allInnerTexts());
+    const names = tabNames(await page.unselectedTabTexts());
     return names.length ? `. Is it on another tab? Not selected: ${names.join(', ')}` : '';
   } catch {
     return '';
@@ -51,69 +55,23 @@ export function tabNames(texts: string[]): string[] {
   return [...new Set(names)].slice(0, 6);
 }
 
-type ElementLike = { tagName: string; getAttribute(name: string): string | null };
-
-async function tagOf(locator: Locator): Promise<string> {
-  return locator.evaluate((node) => (node as unknown as ElementLike).tagName.toLowerCase());
-}
-
-/**
- * The current value of an element, as text lines: an input's value, a picklist's selected
- * value, or a record page field's displayed value (without its label). Uses Playwright
- * locators throughout because Lightning fields live inside shadow DOM.
- */
-async function readValue(locator: Locator, label?: string): Promise<string[]> {
-  const tag = await tagOf(locator);
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return [await locator.inputValue()];
-  const dataValue = await locator.getAttribute('data-value');
-  if (dataValue !== null) return [dataValue];
-
-  const output = locator.locator('[slot="outputField"]');
-  const text = await visibleText((await output.count()) > 0 ? output.first() : locator);
-  const lines = text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  // Highlights-panel fields render "Close Date\n12/31/2026": drop the label line.
-  if (label && lines.length > 1 && lines[0].replace(/^\*/, '').toLowerCase() === label.toLowerCase()) lines.shift();
-  return lines;
-}
-
-/**
- * Rendered text of an element. innerText covers Lightning's synthetic shadow DOM; for native
- * shadow roots (where innerText is empty) walk the composed tree, following slots.
- */
-async function visibleText(locator: Locator): Promise<string> {
-  return locator.evaluate((element) => {
-    const inner = (element as HTMLElement).innerText?.trim();
-    if (inner) return inner;
-    const walk = (node: Node): string => {
-      if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
-      if (node instanceof HTMLSlotElement) return node.assignedNodes({ flatten: true }).map(walk).join('');
-      if (node instanceof Element && getComputedStyle(node).display === 'none') return '';
-      const children = node instanceof Element && node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes;
-      const block = node instanceof Element && /^(DIV|P|BR|LI|TR|H\d)$/.test(node.tagName) ? '\n' : '';
-      return block + [...children].map(walk).join('') + block;
-    };
-    return walk(element).trim();
-  });
-}
-
 /** Wait until the target shows a value that passes the check. Returns what was last seen. */
 async function waitForValue(
-  page: Page,
+  page: BrowserPage,
   args: Target,
   check: (full: string, firstLine: string) => boolean
 ): Promise<{ ok: boolean; actual: string }> {
-  const { any } = locateForRead(page, args);
-  await waitVisible(any, args, timeoutOf(args));
-  let actual = '';
+  const timeout = timeoutOf(args);
+  let seen: string[] | null = null;
   const ok = await waitUntil(async () => {
-    const lines = await readValue(any, args.field);
-    actual = lines.length > 1 ? lines.join('\n') : lines[0] ?? '';
+    const lines = await page.readValue(args);
+    if (lines === null) return false;
+    seen = lines;
     return check(lines.join('\n'), lines[0] ?? '');
-  }, timeoutOf(args));
-  return { ok, actual };
+  }, timeout);
+  const lines = seen as string[] | null;
+  if (lines === null) throw notFound(args, timeout, await tabHint(page));
+  return { ok, actual: lines.length > 1 ? lines.join('\n') : lines[0] ?? '' };
 }
 
 // ---------------------------------------------------------------------------
@@ -128,8 +86,8 @@ export const browserGoto: StepType<z.infer<typeof gotoArgs>> = {
   async run(args, ctx) {
     const { page, baseUrl } = await ctx.browser();
     const url = /^https?:\/\//.test(args.path) ? args.path : new URL(args.path, baseUrl).toString();
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
-    if (/\/secur\/|login\.salesforce\.com|\/\?startURL=/i.test(page.url())) {
+    await page.goto(url);
+    if (/\/secur\/|login\.salesforce\.com|\/\?startURL=/i.test(await page.url())) {
       throw new StepFailure('Ended up on a login page - the browser session is not logged in');
     }
     return { detail: args.path };
@@ -144,9 +102,8 @@ export const browserClick: StepType<z.infer<typeof clickArgs>> = {
   schema: clickArgs,
   async run(args, ctx) {
     const { page } = await ctx.browser();
-    const target = locate(page, args);
-    await waitVisible(target, args, timeoutOf(args));
-    await target.click({ timeout: timeoutOf(args) });
+    await waitVisible(page, args, timeoutOf(args));
+    await page.click(args, timeoutOf(args));
     return { detail: describeTarget(args) };
   },
 };
@@ -159,10 +116,9 @@ export const browserFill: StepType<z.infer<typeof fillArgs>> = {
   schema: fillArgs,
   async run(args, ctx) {
     const { page } = await ctx.browser();
-    const target = locate(page, args);
-    await waitVisible(target, args, timeoutOf(args));
+    await waitVisible(page, args, timeoutOf(args));
     const value = asText(args.value);
-    await target.fill(value, { timeout: timeoutOf(args) });
+    await page.fill(args, value, timeoutOf(args));
     return { detail: `${describeTarget(args)} = ${show(value)}` };
   },
 };
@@ -179,72 +135,12 @@ export const browserSelect: StepType<z.infer<typeof selectArgs>> = {
   schema: selectArgs,
   async run(args, ctx) {
     const { page } = await ctx.browser();
-    const timeout = timeoutOf(args);
     const option = asText(args.value);
-    const field = locate(page, args);
-    await waitVisible(field, args, timeout);
-
-    const tag = await tagOf(field);
-    if (tag === 'select') {
-      await field.selectOption({ label: option }, { timeout });
-    } else {
-      await pickOption(page, field, option, tag === 'input', timeout);
-    }
+    await waitVisible(page, args, timeoutOf(args));
+    await page.select(args, option, timeoutOf(args));
     return { detail: `${describeTarget(args)} = ${show(option)}` };
   },
 };
-
-const PICK_ATTEMPTS = 3;
-
-/**
- * Open a Lightning picklist (or type into a lookup) and click the option. Lightning closes
- * dropdowns when the page scrolls or re-renders, so the open-and-click sequence is retried,
- * and options are looked up inside the field's own dropdown (aria-controls) when possible.
- */
-async function pickOption(
-  page: Page,
-  field: Locator,
-  option: string,
-  isLookup: boolean,
-  timeout: number
-): Promise<void> {
-  const deadline = Date.now() + timeout;
-  for (let attempt = 1; ; attempt++) {
-    const last = attempt === PICK_ATTEMPTS || Date.now() >= deadline;
-    const wait = last ? Math.max(deadline - Date.now(), 1000) : 5000;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      await openDropdown(field, option, isLookup, wait);
-      // eslint-disable-next-line no-await-in-loop
-      const listId = await field.getAttribute('aria-controls');
-      const root = listId ? page.locator(`[id=${JSON.stringify(listId)}]`) : page;
-      // Lookups list "Acme Corp • San Francisco": match on the start of the name.
-      const choice = optionsNamed(root, option, isLookup ? 'startsWith' : 'exact').first();
-      // eslint-disable-next-line no-await-in-loop
-      await choice.click({ timeout: wait });
-      return;
-    } catch (error) {
-      if (last)
-        throw new StepFailure(`Could not pick "${option}" in ${isLookup ? 'lookup' : 'picklist'}: ${short(error)}`);
-    }
-  }
-}
-
-async function openDropdown(field: Locator, option: string, isLookup: boolean, timeout: number): Promise<void> {
-  await field.scrollIntoViewIfNeeded({ timeout });
-  if (isLookup) {
-    // Lightning lookups search on keystrokes, so type rather than set the value.
-    await field.fill('', { timeout });
-    await field.pressSequentially(option, { delay: 40, timeout });
-  } else if ((await field.getAttribute('aria-expanded')) !== 'true') {
-    await field.click({ timeout });
-  }
-}
-
-/** First line of an error, without Playwright's call log. */
-function short(error: unknown): string {
-  return String(error instanceof Error ? error.message : error).split('\n')[0];
-}
 
 const pressArgs = z.strictObject({ key: z.string().min(1) });
 
@@ -255,7 +151,7 @@ export const browserPress: StepType<z.infer<typeof pressArgs>> = {
   shorthand: 'key',
   async run(args, ctx) {
     const { page } = await ctx.browser();
-    await page.keyboard.press(args.key);
+    await page.press(args.key);
     return { detail: args.key };
   },
 };
@@ -268,7 +164,7 @@ export const browserExpectVisible: StepType<z.infer<typeof expectArgs>> = {
   schema: expectArgs,
   async run(args, ctx) {
     const { page } = await ctx.browser();
-    await waitVisible(locate(page, args), args, timeoutOf(args));
+    await waitVisible(page, args, timeoutOf(args));
     return { detail: describeTarget(args) };
   },
 };
@@ -279,8 +175,7 @@ export const browserExpectHidden: StepType<z.infer<typeof expectArgs>> = {
   schema: expectArgs,
   async run(args, ctx) {
     const { page } = await ctx.browser();
-    const all = locateAll(page, args);
-    if (!(await waitUntil(async () => (await all.count()) === 0, timeoutOf(args)))) {
+    if (!(await waitUntil(async () => (await page.countVisible(args)) === 0, timeoutOf(args)))) {
       throw new StepFailure(`Expected no visible ${describeTarget(args)}, but it is still shown`);
     }
     return { detail: describeTarget(args) };
@@ -343,12 +238,11 @@ export const browserCaptureRecord: StepType<z.infer<typeof captureArgs>> = {
   shorthand: 'as',
   async run(args, ctx) {
     const { page } = await ctx.browser();
-    try {
-      await page.waitForURL(RECORD_URL, { timeout: timeoutOf(args) });
-    } catch {
-      throw new StepFailure(`The browser is not on a record page (URL: ${new URL(page.url()).pathname})`);
+    let url = await page.url();
+    if (!(await waitUntil(async () => RECORD_URL.test((url = await page.url())), timeoutOf(args)))) {
+      throw new StepFailure(`The browser is not on a record page (URL: ${new URL(url).pathname})`);
     }
-    const [, sobject, id] = RECORD_URL.exec(page.url()) as RegExpExecArray;
+    const [, sobject, id] = RECORD_URL.exec(url) as RegExpExecArray;
 
     const result = await ctx.client.query(`SELECT Id, CreatedById, CreatedDate FROM ${sobject} WHERE Id = '${id}'`);
     const record = result.records[0];
@@ -359,7 +253,7 @@ export const browserCaptureRecord: StepType<z.infer<typeof captureArgs>> = {
     if (createdByTest) ctx.cleanup.track(sobject, asText(record.Id));
 
     return {
-      value: { Id: record.Id, sobject, url: page.url() },
+      value: { Id: record.Id, sobject, url },
       detail: `${sobject} ${asText(record.Id)}${createdByTest ? '' : ' (existing record, not cleaned up)'}`,
     };
   },

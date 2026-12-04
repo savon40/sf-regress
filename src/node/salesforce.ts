@@ -1,6 +1,6 @@
 import type { Connection } from '@salesforce/core';
-import type { FieldInfo, OrgClient, OrgInfo, QueryResult, SfRecord } from './types.js';
-import type { GlobalObject, MetadataSource, RawDescribe, RawLayouts } from './author/org-context.js';
+import type { FieldInfo, OrgClient, OrgInfo, QueryResult, SfRecord } from '../engine/types.js';
+import type { GlobalObject, MetadataSource, RawDescribe, RawLayouts } from '../engine/author/org-context.js';
 
 type SaveResult = {
   success: boolean;
@@ -11,7 +11,7 @@ type SaveResultLike = SaveResult | SaveResult[];
 
 /**
  * OrgClient backed by a @salesforce/core Connection (the same auth the sf CLI uses).
- * This is the only file in the engine that knows about jsforce.
+ * The engine's only link to jsforce; lives outside src/engine because @salesforce/core is Node-only.
  */
 export function connectionClient(conn: Connection): OrgClient {
   // Describes don't change during a run; cache them so repeated asserts on an object cost one call.

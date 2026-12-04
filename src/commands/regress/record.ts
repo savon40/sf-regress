@@ -13,7 +13,7 @@ import {
   slug,
   type CreatedRecord,
   type OrgClient,
-} from '../../engine/index.js';
+} from '../../node/index.js';
 import { recordSession } from '../../browser/recorder.js';
 import { browserFor, freshToken } from '../../cli/org-browser.js';
 import { displayPath, formatTestResult } from '../../cli/output.js';

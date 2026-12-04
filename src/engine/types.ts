@@ -4,7 +4,7 @@
  * the sf CLI, by ForceClaw, or by a mock in unit tests.
  */
 
-import type { Page } from 'playwright';
+import type { Target } from './steps/target.js';
 
 export type SfRecord = Record<string, unknown> & {
   attributes?: { type: string; url?: string };
@@ -29,13 +29,47 @@ export type OrgInfo = {
 };
 
 /**
- * A logged-in browser for browser.* steps. The engine only uses Playwright pages;
- * how the session logs in (frontdoor, saved state, ...) is up to the caller.
+ * A logged-in browser for browser.* steps. How the session logs in (frontdoor, the user's own
+ * tab, ...) and how pages are driven (Playwright, in-page script) is up to the caller.
  */
 export type BrowserSession = {
   /** Origin that relative paths like /lightning/o/Account/home resolve against. */
   baseUrl: string;
-  newPage(): Promise<Page>;
+  newPage(): Promise<BrowserPage>;
+  close(): Promise<void>;
+};
+
+/**
+ * One browser page, as browser steps see it. Implemented with Playwright for the CLI
+ * (src/browser/playwright-page.ts) and with in-page code for the Chrome extension
+ * (page-script/script-page.ts). Targets resolve to *visible* elements only.
+ * Methods that act on a target throw if it can't be used; the step has already waited for it.
+ */
+export type BrowserPage = {
+  /** Full page load of an absolute URL. */
+  goto(url: string): Promise<void>;
+  url(): Promise<string>;
+  /** Waits up to `timeout` ms for a visible match. Resolves false instead of throwing when there is none. */
+  waitVisible(target: Target, timeout: number): Promise<boolean>;
+  /** Number of visible matches right now (fields count editable inputs only). */
+  countVisible(target: Target): Promise<number>;
+  click(target: Target, timeout: number): Promise<void>;
+  /** Replaces a field's value. */
+  fill(target: Target, value: string, timeout: number): Promise<void>;
+  /** Picks an option in a native select, Lightning picklist, or lookup (types, then picks the match). */
+  select(target: Target, option: string, timeout: number): Promise<void>;
+  /** Presses a key in the focused element, e.g. Enter. */
+  press(key: string): Promise<void>;
+  /**
+   * The value shown for a target, as text lines: an input's value, a picklist's selection, a
+   * record page field's displayed value (without its label), or an element's text.
+   * null when nothing visible matches yet.
+   */
+  readValue(target: Target): Promise<string[] | null>;
+  /** Inner texts of visible, unselected tabs - for "is it on another tab?" hints. */
+  unselectedTabTexts(): Promise<string[]>;
+  /** Saves a screenshot to a file path, when the driver can. */
+  screenshot?(path: string): Promise<void>;
   close(): Promise<void>;
 };
 

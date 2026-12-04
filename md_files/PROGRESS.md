@@ -8,7 +8,7 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 | Milestone                                           | Status      | Commit    |
 | --------------------------------------------------- | ----------- | --------- |
 | E1 - Extension spike (session API call + CDP drive) | Done        | `ff66715` |
-| E2 - Browser-safe engine, driver interfaces         | Not started |           |
+| E2 - Browser-safe engine, driver interfaces         | Done        | COMMIT    |
 | E3 - Run from extension, GitHub repo, `kind: task`  | Not started |           |
 | E4 - Create from a description in the extension     | Not started |           |
 | E5 - Record in the extension                        | Not started |           |
@@ -25,10 +25,23 @@ CLI milestones:
 
 ## Next session - pick up here
 
-1. E2: make the shared engine browser-safe (no Node/Playwright imports), browser-driver interface (Playwright for the CLI, the extension's content-script/debugger drivers), script source interface (files / GitHub). Dev loop: `yarn build:extension`, reopen the side panel (reload the extension in `chrome://extensions` only when `manifest.json` changes).
-2. Then E3 (run scripts from a GitHub repo in the extension, `kind: task`)
+1. E3: GitHub repo connection + script list in the side panel, `kind: task` (no cleanup, idempotent steps, run log), production plan + typed confirmation (the side panel refuses production for now). While there, try a picklist/lookup test live (see E2).
+2. Then E4 (create from a description in the extension)
 
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
+
+## E2 - browser-safe engine (done)
+
+- [x] `BrowserPage` interface (`src/engine/types.ts`); browser steps rewritten on it (`src/engine/steps/browser.ts`); target definitions split out (`steps/target.ts`)
+- [x] Playwright moved out of the engine: `src/browser/playwright-page.ts` + `src/browser/locate.ts` (same logic as before)
+- [x] Node code moved to `src/node/` (test files, `@salesforce/core` connection, .docx drafts); runner uses no Node APIs (screenshots via the driver, `Math.random` run ids); `isDeepStrictEqual` replaced
+- [x] ESLint `no-restricted-imports` on `src/engine/**` (Node, Playwright, `@salesforce/*`, oclif, mammoth)
+- [x] In-page driver `src/engine/page-script/` - roles/names, field labels (`*`, aria-labelledby, `<label for>`), `in:` dialogs and console tab panels, record page read-only values, picklists, lookups (typed key by key), native selects, CSS selectors (Playwright-only selectors refused), Enter submits forms, all frames
+- [x] Shared browser-step test suite runs against both drivers (22 tests each), plus in-page-only tests (iframes, tab hints, Enter, selectors)
+- [x] Extension runs real scripts: paste YAML in the side panel, runs with the engine on the current tab (REST `OrgClient` + in-page driver); production refused for now; the script is kept in extension storage
+- [x] Live check against `regress-dev` 2026-12-04: example script (goto, fill, click Save, captureRecord, assert.record, cleanup) passed in 8.2s in a console app with Salesforce Inspector enabled
+- [ ] Live: picklists, lookups and record-page value checks in the extension (only unit-tested so far) - try an existing test with `browser.select` / `expectValue`
+- Follow-ups: no screenshots on failure in the extension (no file system - could show the failure in the panel or capture to a data URL); bundle is ~1 MB unminified (zod + yaml), fine for a local extension; `browser.press` uses simulated key events (only Enter in a form gets its default action)
 
 ## E1 - spike (done)
 

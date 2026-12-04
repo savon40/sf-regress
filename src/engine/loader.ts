@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { isMap, isSeq, LineCounter, parseDocument, type Node as YamlNode } from 'yaml';
 import { z } from 'zod';
 import { getStepType, stepTypeNames } from './steps/registry.js';
@@ -24,10 +23,6 @@ const testSchema = z.strictObject({
   params: z.record(identifier, z.unknown()).default({}),
   steps: z.array(z.unknown()).min(1, 'a test needs at least one step'),
 });
-
-export async function loadTestFile(file: string): Promise<TestDefinition> {
-  return parseTest(await readFile(file, 'utf8'), file);
-}
 
 /** Parse and validate one YAML test. Throws TestFileError listing every problem found. */
 export function parseTest(text: string, file = '<inline>'): TestDefinition {

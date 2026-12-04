@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import { StandardColors } from '@salesforce/sf-plugins-core';
-import type { StepResult, TestResult } from '../engine/index.js';
+import type { StepResult, TestResult } from '../node/index.js';
 
 /** Terminal formatting shared by the regress commands. */
 

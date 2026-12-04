@@ -1,7 +1,7 @@
 import { expect } from 'chai';
-import type { Page } from 'playwright';
 import { parseTest } from '../../src/engine/loader.js';
 import { isProduction, message, runTests, slug, type RunEvent } from '../../src/engine/runner.js';
+import type { BrowserPage } from '../../src/engine/types.js';
 import { DEV_ORG, MockOrg, PROD_ORG } from './mock-org.js';
 
 const EXAMPLE = `
@@ -155,11 +155,11 @@ steps:
   - browser.click: { button: Save }
 `;
     // A page with no goto, so the first browser step fails.
-    const fakePage = (): Page => ({ close: async () => {} } as unknown as Page);
+    const fakePage = (): BrowserPage => ({ close: async () => {} } as unknown as BrowserPage);
 
     it('is called with the failed step and its open page, before the page closes', async () => {
       const page = fakePage();
-      const calls: Array<{ index: number; page: Page }> = [];
+      const calls: Array<{ index: number; page: BrowserPage }> = [];
       const summary = await runTests([parseTest(BROWSER_TEST)], new MockOrg(), {
         ...options,
         browser: async () => ({ baseUrl: 'http://localhost', newPage: async () => page, close: async () => {} }),

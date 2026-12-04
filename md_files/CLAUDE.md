@@ -21,11 +21,11 @@ Saved, repeatable Salesforce org steps - regression tests, manual deployment ste
 
 ### Extension architecture
 
-- Manifest V3, TypeScript, bundled with esbuild, in `extension/`
-- API: an `OrgClient` (see `src/engine/types.ts`) backed by `fetch` + the org tab's `sid` cookie from the `*.my.salesforce.com` domain (the Salesforce Inspector approach)
-- Browser steps: `chrome.debugger` (Chrome DevTools Protocol, what Playwright uses underneath) on the user's own tab - find elements by running code in the page, act with trusted mouse/keyboard input. Chrome shows a "started debugging this browser" bar while it runs.
-- Recording: our own recorder in the page (Playwright's recorder isn't available in an extension), capturing field labels and button names at click time; reuse the post-processing in `src/engine/record/`
-- The engine must run in a browser: no Node imports in shared engine code; Playwright and file access sit behind interfaces (browser driver, script source)
+- Manifest V3, TypeScript, bundled with esbuild, in `extension/` (`yarn build:extension` -> `extension/dist`, loaded unpacked). It imports the engine straight from `src/engine/`.
+- API: `extension/src/org.ts` - an `OrgClient` backed by `fetch` + the org tab's `sid` cookie from the `*.my.salesforce.com` domain (the Salesforce Inspector approach)
+- Browser steps: the engine's in-page driver (`src/engine/page-script/`) run in the user's own tab with `chrome.scripting.executeScript` in every frame (`extension/src/tab-transport.ts`). Simulated DOM events; works with other extensions installed and reaches classic Setup iframes.
+- `chrome.debugger` was tried in the E1 spike: real (trusted) input, but it can't attach while another extension (Salesforce Inspector etc.) has an iframe in the page, and shows a "debugging" bar. Possible later fallback for components that ignore simulated input (spike code in git history, commit `ff66715`).
+- Recording (E5): our own recorder in the page (Playwright's recorder isn't available in an extension), capturing field labels and button names at click time; reuse the post-processing in `src/engine/record/`
 
 ## The CLI (built first)
 
@@ -60,12 +60,15 @@ Regression testing as a Salesforce CLI (`sf`) plugin. Everything below describes
 
 ## Architecture
 
-- `src/engine/` - runner, step types, assertions, variables, cleanup. Must NOT import oclif or anything sf-CLI specific. It takes a Connection + options and returns results, so ForceClaw can reuse it later.
+- `src/engine/` - runner, step types, assertions, variables, cleanup. Runs in the CLI **and the Chrome extension**: no Node, Playwright, oclif or `@salesforce/*` imports (an ESLint rule enforces it). It talks to Salesforce through `OrgClient` and to the browser through `BrowserPage` (both in `src/engine/types.ts`).
+- `src/engine/steps/target.ts` - how browser-step targets are written and validated; `src/engine/steps/browser.ts` - browser steps (waiting, errors, value checks) on top of `BrowserPage`
+- `src/engine/page-script/` - the in-page driver: `page.ts` (`pageRun`, self-contained code injected into the page - no imports or outside references) and `script-page.ts` (`ScriptPage`, a `BrowserPage` over a transport that runs `pageRun` in each frame)
+- `src/node/` - Node-only adapters for the CLI: test files on disk, the `@salesforce/core` connection (`connectionClient`), draft documents (.docx). CLI code imports from `src/node/index.js` (engine + adapters).
 - `src/commands/regress/` - thin oclif commands that load YAML, call the engine, print results
-- `src/browser/` - Playwright session + frontdoor login
+- `src/browser/` - Playwright: frontdoor login session, `PlaywrightPage` (the CLI's `BrowserPage`), its locators (`locate.ts`), recorder, failure banner
 - `src/engine/author/` - AI authoring shared by `create` and `convert`: org metadata context, prompts, Anthropic model, draft splitting
 - `src/cli/` - CLI-only helpers (API key lookup, shared create/convert command code, terminal output)
-- `test/` - unit tests for the engine (mock Connection)
+- `test/` - unit tests for the engine (mock Connection). Browser step tests run against Lightning-like HTML fixtures with **both** drivers (Playwright and the in-page script), so they stay equivalent
 
 ## Test file format (v1)
 

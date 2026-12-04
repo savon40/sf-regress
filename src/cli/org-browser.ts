@@ -1,6 +1,6 @@
 import type { Connection, Org } from '@salesforce/core';
 import { launchFrontdoorSession } from '../browser/session.js';
-import type { BrowserSession } from '../engine/index.js';
+import type { BrowserSession } from '../node/index.js';
 
 /** A fresh access token for frontdoor login, from the sf CLI's stored auth. Never logged. */
 export async function freshToken(org: Org, conn: Connection): Promise<{ instanceUrl: string; accessToken: string }> {

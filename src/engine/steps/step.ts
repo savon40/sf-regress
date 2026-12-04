@@ -1,7 +1,6 @@
-import type { Page } from 'playwright';
 import type { z } from 'zod';
 import type { CleanupTracker } from '../cleanup.js';
-import type { OrgClient, OrgInfo } from '../types.js';
+import type { BrowserPage, OrgClient, OrgInfo } from '../types.js';
 import type { Variables } from '../variables.js';
 
 export type StepContext = {
@@ -14,7 +13,7 @@ export type StepContext = {
   /** When the test started; used to tell records the test created from existing ones. */
   startedAt: Date;
   /** The test's browser page, opened (and logged in) on first use. */
-  browser(): Promise<{ page: Page; baseUrl: string }>;
+  browser(): Promise<{ page: BrowserPage; baseUrl: string }>;
 };
 
 export type StepOutput = {

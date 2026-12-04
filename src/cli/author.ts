@@ -1,13 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { StandardColors, type SfCommand } from '@salesforce/sf-plugins-core';
 import { Connection, Messages, Org, SfError } from '@salesforce/core';
-import {
-  AuthorApiError,
-  connectionClient,
-  isProduction,
-  type AuthorOptions,
-  type TokenUsage,
-} from '../engine/index.js';
+import { AuthorApiError, connectionClient, isProduction, type AuthorOptions, type TokenUsage } from '../node/index.js';
 import { MissingApiKeyError, resolveApiKey } from './api-key.js';
 import { browserFor } from './org-browser.js';
 

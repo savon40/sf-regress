@@ -15,8 +15,9 @@ import {
   type RunOptions,
   type RunSummary,
   type TestDefinition,
-} from '../../engine/index.js';
+} from '../../node/index.js';
 import { showFailureBanner } from '../../browser/failure-banner.js';
+import { PlaywrightPage } from '../../browser/playwright-page.js';
 import { browserFor } from '../../cli/org-browser.js';
 import { waitForEnterOrClose } from '../../cli/pause.js';
 import { displayPath, formatTestResult } from '../../cli/output.js';
@@ -157,10 +158,13 @@ export default class RegressRun extends SfCommand<RegressRunResult> {
   }
 
   private async pauseOnFailure({
-    page,
+    page: browserPage,
     test,
     step,
   }: Parameters<NonNullable<RunOptions['onBrowserFailure']>>[0]): Promise<void> {
+    // The CLI's sessions always open PlaywrightPages.
+    if (!(browserPage instanceof PlaywrightPage)) return;
+    const page = browserPage.page;
     const where = [step.type, step.line ? `line ${step.line}` : undefined].filter(Boolean).join(', ');
     const title = `${test.name}: step ${step.index} failed (${where})`;
     // Only wait when someone can press Enter; never block CI or --json runs.

@@ -13,7 +13,7 @@ import {
   type AuthorResult,
   type AuthorStatus,
   type TokenUsage,
-} from '../../engine/index.js';
+} from '../../node/index.js';
 import { AuthorCli } from '../../cli/author.js';
 import { withHeader } from '../../cli/header.js';
 import { displayPath, formatTestResult } from '../../cli/output.js';

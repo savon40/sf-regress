@@ -1,4 +1,4 @@
-import type { Target } from '../steps/locate.js';
+import type { Target } from '../steps/target.js';
 import type { ClickEvent, CreatedRecord, RecordedAction, RecordedLocator, Recording } from './types.js';
 
 /**

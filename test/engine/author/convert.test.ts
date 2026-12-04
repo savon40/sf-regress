@@ -4,14 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'chai';
-import {
-  addUsage,
-  findDrafts,
-  isDraftFile,
-  moveToConverted,
-  readDraft,
-  splitDraft,
-} from '../../../src/engine/author/convert.js';
+import { addUsage, splitDraft } from '../../../src/engine/author/convert.js';
+import { findDrafts, isDraftFile, moveToConverted, readDraft } from '../../../src/node/drafts.js';
 import type { AuthorModel, DraftCase } from '../../../src/engine/author/model.js';
 import { SPLIT_PROMPT } from '../../../src/engine/author/prompt.js';
 

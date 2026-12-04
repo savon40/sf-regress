@@ -1,11 +1,8 @@
-import { randomBytes } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Page } from 'playwright';
 import { CleanupTracker } from './cleanup.js';
 import { getStepType } from './steps/registry.js';
 import type { StepContext } from './steps/step.js';
 import type {
+  BrowserPage,
   BrowserSession,
   OrgClient,
   OrgInfo,
@@ -31,14 +28,14 @@ export type RunOptions = {
    * Without it, browser steps fail with a clear message.
    */
   browser?: () => Promise<BrowserSession>;
-  /** Folder for screenshots of failed steps. No screenshots when unset. */
+  /** Folder for screenshots of failed steps (when the browser driver can take them). No screenshots when unset. */
   resultsDir?: string;
   /**
    * Called when a step fails while the test has a browser page open, after the screenshot and
    * before the page closes and cleanup runs - e.g. to show the error in a visible browser and
    * wait for the user. Errors it throws are ignored.
    */
-  onBrowserFailure?: (failure: { page: Page; test: TestDefinition; step: StepResult }) => Promise<void>;
+  onBrowserFailure?: (failure: { page: BrowserPage; test: TestDefinition; step: StepResult }) => Promise<void>;
   /** Overridable for tests. */
   now?: () => Date;
   runId?: string;
@@ -74,7 +71,8 @@ export function isProduction(org: OrgInfo): boolean {
 
 /** Short unique id for this run, used as $run.id to keep record names unique across runs. */
 export function newRunId(): string {
-  return randomBytes(4).toString('hex');
+  // Not security-sensitive: it only keeps record names unique between runs.
+  return Array.from({ length: 8 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 }
 
 export async function runTests(
@@ -124,8 +122,8 @@ export async function runTest(
   const steps: StepResult[] = [];
 
   // The test's browser page, opened on the first browser step.
-  let page: Promise<{ page: Page; baseUrl: string }> | undefined;
-  const browser = (): Promise<{ page: Page; baseUrl: string }> => {
+  let page: Promise<{ page: BrowserPage; baseUrl: string }> | undefined;
+  const browser = (): Promise<{ page: BrowserPage; baseUrl: string }> => {
     page ??= sessions.get().then(async (session) => ({ page: await session.newPage(), baseUrl: session.baseUrl }));
     return page;
   };
@@ -223,7 +221,7 @@ async function runStep(
 
 /** Let the caller show a failed step in the open browser (options.onBrowserFailure). Never throws. */
 async function notifyBrowserFailure(
-  page: Promise<{ page: Page }>,
+  page: Promise<{ page: BrowserPage }>,
   options: RunOptions,
   test: TestDefinition,
   step: StepResult
@@ -235,17 +233,18 @@ async function notifyBrowserFailure(
 
 /** Save a screenshot of the failed step's page; returns the path, or undefined if none was taken. */
 async function screenshot(
-  page: Promise<{ page: Page }>,
+  page: Promise<{ page: BrowserPage }>,
   options: RunOptions,
   test: TestDefinition,
   step: StepResult
 ): Promise<string | undefined> {
   const dir = options.resultsDir;
-  if (!dir) return undefined;
+  const open = await page.catch(() => undefined);
+  if (!dir || !open?.page.screenshot) return undefined;
   try {
-    const path = join(dir, `${slug(test.name)}-step${step.index}.png`);
-    await mkdir(dir, { recursive: true });
-    await (await page).page.screenshot({ path, timeout: 10_000 });
+    // The driver creates the folder. Forward slashes work on every platform.
+    const path = `${dir.replace(/[\\/]+$/, '')}/${slug(test.name)}-step${step.index}.png`;
+    await open.page.screenshot(path);
     return path;
   } catch {
     return undefined;

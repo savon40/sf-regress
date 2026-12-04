@@ -1,5 +1,13 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { parseTest } from '../engine/loader.js';
+import type { TestDefinition } from '../engine/types.js';
+
+/** Reading tests from disk (CLI). The extension reads them from GitHub instead. */
+
+export async function loadTestFile(file: string): Promise<TestDefinition> {
+  return parseTest(await readFile(file, 'utf8'), file);
+}
 
 /** Folders under the tests directory that never hold runnable tests. */
 const SKIP_DIRS = new Set(['drafts', 'node_modules']);

@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { label, show, StepFailure, type StepType } from './step.js';
 
@@ -8,10 +7,30 @@ import { label, show, StepFailure, type StepType } from './step.js';
  * when strict equality fails. null and undefined (missing field) are treated as equal.
  */
 export function looselyEqual(actual: unknown, expected: unknown): boolean {
-  if (isDeepStrictEqual(actual, expected)) return true;
+  if (deepEqual(actual, expected)) return true;
   if (actual == null && expected == null) return true;
   const primitive = (v: unknown): boolean => ['string', 'number', 'boolean'].includes(typeof v);
   return primitive(actual) && primitive(expected) && String(actual) === String(expected);
+}
+
+/** Structural equality for YAML/JSON values (primitives, arrays, plain objects). */
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, i) => deepEqual(item, b[i]));
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return (
+    ka.length === kb.length &&
+    ka.every(
+      (k) =>
+        Object.prototype.hasOwnProperty.call(b, k) &&
+        deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
+    )
+  );
 }
 
 const message = z.string().optional();

@@ -1,6 +1,7 @@
 import { chromium, type LaunchOptions } from 'playwright';
 import type { BrowserSession } from '../engine/types.js';
 import { DEFAULT_TIMEOUT } from '../engine/steps/browser.js';
+import { PlaywrightPage } from './playwright-page.js';
 
 export type FrontdoorOptions = {
   /** e.g. https://mydomain.my.salesforce.com */
@@ -30,7 +31,7 @@ export async function launchFrontdoorSession(options: FrontdoorOptions): Promise
 
     return {
       baseUrl,
-      newPage: () => context.newPage(),
+      newPage: async () => new PlaywrightPage(await context.newPage()),
       close: () => browser.close(),
     };
   } catch (error) {

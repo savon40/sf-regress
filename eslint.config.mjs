@@ -9,4 +9,26 @@ export default defineConfig([
       'header/header': 'off',
     },
   },
+  {
+    // The engine also runs inside the Chrome extension: no Node, Playwright or sf CLI code.
+    // Node-only adapters live in src/node/, the Playwright driver in src/browser/.
+    files: ['src/engine/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(node:|fs$|path$|os$|crypto$|util$|child_process$)',
+              message: 'The engine must run in a browser. Put Node code in src/node/.',
+            },
+            {
+              regex: '^(playwright|@salesforce/|@oclif/|mammoth$)',
+              message: 'The engine must run in a browser. Use the BrowserPage / OrgClient interfaces instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
