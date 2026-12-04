@@ -8,7 +8,7 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 | Milestone                                           | Status      | Commit    |
 | --------------------------------------------------- | ----------- | --------- |
 | E1 - Extension spike (session API call + CDP drive) | Done        | `ff66715` |
-| E2 - Browser-safe engine, driver interfaces         | Done        | COMMIT    |
+| E2 - Browser-safe engine, driver interfaces         | Done        | `c1c0ac9` |
 | E3 - Run from extension, GitHub repo, `kind: task`  | Not started |           |
 | E4 - Create from a description in the extension     | Not started |           |
 | E5 - Record in the extension                        | Not started |           |
