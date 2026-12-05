@@ -85,3 +85,49 @@ export const STARTER_FILES: Array<{ path: string; content: string }> = [
   { path: 'tasks/deploy/README.md', content: DEPLOY_README },
   { path: 'tasks/refresh/README.md', content: REFRESH_README },
 ];
+
+/** What "New" starts from in each tab. Each is a valid script, so it can be run as-is. */
+export const TEMPLATES: Record<string, string> = {
+  tests: `name: Describe what this test checks
+description: One or two sentences for whoever reviews or runs it.
+tags: []
+params:
+  accountName: 'Regress Account $run.id'
+steps:
+  - api.create:
+      sobject: Account
+      as: acct
+      fields: { Name: $accountName }
+  - assert.record:
+      sobject: Account
+      id: $acct.Id
+      values: { Name: $accountName }
+`,
+  deploy: `kind: task
+name: Describe the deployment step
+description: What this changes, and which release needs it.
+tags: []
+steps:
+  # Example: put a record type id into a custom setting (org default).
+  # - name: Find the record type
+  #   assert.record: { sobject: RecordType, where: "SobjectType = 'Account' AND DeveloperName = 'Partner'", count: 1, as: rt }
+  # - setting.set:
+  #     setting: My_Setting__c
+  #     for: org
+  #     values: { Partner_Record_Type__c: $rt.Id }
+  - api.query: "SELECT Id FROM Organization"
+`,
+  refresh: `kind: task
+name: Describe the refresh step
+description: What has to be fixed after a sandbox refresh.
+tags: []
+steps:
+  # Example: point an integration setting at the sandbox endpoint, and give a user a permission set.
+  # - setting.set:
+  #     setting: Integration_Settings__c
+  #     for: org
+  #     values: { Endpoint__c: https://test.example.com }
+  # - permissionset.assign: { permissionSet: Integration_User, user: integration@acme.com.qa }
+  - api.query: "SELECT Id FROM Organization"
+`,
+};

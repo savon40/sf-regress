@@ -25,7 +25,7 @@ CLI milestones:
 
 ## Next session - pick up here
 
-1. E3 part 2: `kind: task` (no cleanup, idempotent steps `api.upsert` / custom setting values / permission set assignment, run log) and the production plan + typed confirmation. Test repo: `savon40/forceclaw-steps`.
+1. E3 live check: tabs; New -> save -> appears in the repo; Edit -> save; Delete; a real task on `regress-dev` (create a hierarchy custom setting there, run a `setting.set` task twice: "created/updated" then "unchanged"); History tab. Test repo: `savon40/forceclaw-steps`.
 2. Then E4 (create from a description in the extension)
 
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
@@ -38,8 +38,12 @@ Repo layout: `tests/` (regression tests), `tasks/deploy/` (deployment tasks), `t
 - [x] Empty repo gets starter files: README (layout, setup per person, safety), `tests/example-new-account.yaml`, READMEs in `tasks/deploy/` and `tasks/refresh/` (`extension/src/repo-setup.ts`). The README is the onboarding doc that stays with the scripts
 - [x] Main view lists the repo's scripts grouped by folder; select one to see its name/description/YAML and run it on the current org. Settings (change repo/token, disconnect), Refresh. Pasting a script still works ("Paste a script instead")
 - [x] Live check 2026-12-04: created private repo `savon40/forceclaw-steps` + fine-grained token through the setup screen (pre-filled form worked), Connect added the starter files, ran `tests/example-new-account.yaml` from the list against `regress-dev` - passed
-- [ ] `kind: task`: no cleanup, idempotent steps (`api.upsert`, custom setting values, then permission set assignment), run log
-- [ ] Production: show the plan, typed confirmation of the org name, then run (side panel refuses production for now)
+- [x] `kind: task` (loader + runner: no cleanup), idempotent steps `api.upsert`, `setting.set` (org default / profile / user / list setting by name), `permissionset.assign` (`src/engine/steps/upsert.ts`, 13 unit tests)
+- [x] Side panel tabs: Regression / Deployment / Refresh / History; per tab "+ New" (from a template), select a script -> Run / Edit / Delete. Editor validates before saving; each save/delete is one commit; GitHub refuses a save if the file changed since it was opened (shown as "changed on GitHub since you opened it"). "Run without saving" from the editor
+- [x] Run history in the browser (last 200 runs, with org, production flag, user, every log line), History tab, download as JSON
+- [x] Production: tasks show the plan (one line per step) and need the org name typed to run; tests are refused in production unless they set `allowProduction: true`
+- [ ] Live check: tabs, new/edit/delete round trip with GitHub, a real task (e.g. the IMDRF setting example on a dev-org custom setting), rerun shows "unchanged"
+- [ ] Production confirmation not tried live yet (needs a production org)
 - Later: onboarding also in the Chrome Web Store listing / a docs page; GitHub App sign-in instead of a pasted token; secrets manager
 
 ## E2 - browser-safe engine (done)

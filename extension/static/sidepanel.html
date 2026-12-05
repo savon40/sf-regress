@@ -151,8 +151,86 @@
         cursor: pointer;
         color: #0176d3;
       }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        margin: 12px 0 8px;
+        border-bottom: 1px solid #ddd;
+      }
+      .tabs .tab {
+        width: auto;
+        flex: 1;
+        margin: 0;
+        padding: 6px 4px;
+        background: none;
+        color: #555;
+        border: none;
+        border-bottom: 2px solid transparent;
+        border-radius: 0;
+      }
+      .tabs .tab.active {
+        color: #0176d3;
+        border-bottom-color: #0176d3;
+        font-weight: 600;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+      }
+      .row button {
+        flex: 1;
+      }
+      button.danger {
+        color: #c23934;
+        border-color: #c23934;
+      }
+      button.danger-solid {
+        background: #c23934;
+        border-color: #c23934;
+        color: #fff;
+      }
+      .confirm {
+        margin-top: 10px;
+        padding: 10px;
+        border: 1px solid #c23934;
+        border-radius: 6px;
+        background: #fdf0ef;
+      }
+      .confirm h2 {
+        margin-top: 0;
+        color: #c23934;
+      }
+      .confirm ol {
+        padding-left: 18px;
+        font: 12px/1.4 ui-monospace, monospace;
+      }
+      #editor-text {
+        height: 340px;
+      }
+      #editor label,
+      .confirm label {
+        display: block;
+        margin-top: 8px;
+        font-weight: 600;
+      }
+      .run {
+        margin-top: 8px;
+        border: 1px solid #e2e2e2;
+        border-radius: 6px;
+        padding: 6px 8px;
+      }
+      .run summary {
+        color: #1b1b1b;
+      }
+      .run .lines {
+        margin-top: 6px;
+        font: 12px/1.4 ui-monospace, monospace;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
       #log,
-      #setup-log {
+      #setup-log,
+      #editor-log {
         margin-top: 12px;
         font: 12px/1.4 ui-monospace, monospace;
         white-space: pre-wrap;
@@ -209,24 +287,78 @@
         <button id="refresh" class="link">Refresh</button>
         <button id="settings" class="link">Settings</button>
       </div>
-      <div id="scripts"></div>
 
-      <div id="selected" hidden>
-        <div class="title" id="sel-title"></div>
-        <div class="muted" id="sel-path"></div>
-        <p id="sel-desc"></p>
-        <button id="run-selected">Run on this org</button>
-        <details>
-          <summary>Show the script</summary>
-          <pre id="sel-yaml"></pre>
-        </details>
+      <nav class="tabs" id="tabs">
+        <button class="tab" data-tab="tests">Regression</button>
+        <button class="tab" data-tab="deploy">Deployment</button>
+        <button class="tab" data-tab="refresh">Refresh</button>
+        <button class="tab" data-tab="history">History</button>
+      </nav>
+
+      <div id="list-view">
+        <p class="muted" id="tab-blurb"></p>
+        <button id="new-script" class="secondary">+ New</button>
+        <div id="scripts"></div>
+
+        <div id="selected" hidden>
+          <div class="title" id="sel-title"></div>
+          <div class="muted" id="sel-path"></div>
+          <p id="sel-desc"></p>
+          <button id="run-selected">Run on this org</button>
+          <div class="row">
+            <button id="edit-selected" class="secondary">Edit</button>
+            <button id="delete-selected" class="secondary danger">Delete</button>
+          </div>
+          <div id="delete-confirm" class="confirm" hidden>
+            <p>
+              Delete <strong id="delete-path"></strong> from the repo? This is a commit; it can be restored from
+              GitHub's history.
+            </p>
+            <div class="row">
+              <button id="delete-yes" class="danger-solid">Delete</button>
+              <button id="delete-no" class="secondary">Cancel</button>
+            </div>
+          </div>
+          <details>
+            <summary>Show the script</summary>
+            <pre id="sel-yaml"></pre>
+          </details>
+        </div>
       </div>
 
-      <details id="scratch">
-        <summary>Paste a script instead</summary>
-        <textarea id="yaml" spellcheck="false"></textarea>
-        <button id="run-scratch">Run pasted script on this org</button>
-      </details>
+      <div id="editor" hidden>
+        <h2 id="editor-title"></h2>
+        <div id="editor-name-row">
+          <label for="editor-name">File name</label>
+          <input id="editor-name" type="text" placeholder="e.g. imdrf-record-type-ids" autocomplete="off" />
+          <p class="muted" id="editor-folder"></p>
+        </div>
+        <textarea id="editor-text" spellcheck="false"></textarea>
+        <button id="editor-save">Save to the repo</button>
+        <div class="row">
+          <button id="editor-try" class="secondary">Run without saving</button>
+          <button id="editor-cancel" class="secondary">Cancel</button>
+        </div>
+        <div id="editor-log"></div>
+      </div>
+
+      <div id="prod-confirm" class="confirm prod" hidden>
+        <h2>Run in production?</h2>
+        <p><strong id="prod-script"></strong> will run in <strong id="prod-org"></strong>, a production org.</p>
+        <ol id="prod-plan"></ol>
+        <label for="prod-typed">Type the org name to confirm</label>
+        <input id="prod-typed" type="text" autocomplete="off" />
+        <button id="prod-yes" class="danger-solid" disabled>Run in production</button>
+        <button id="prod-no" class="secondary">Cancel</button>
+      </div>
+
+      <div id="history-view" hidden>
+        <div class="row">
+          <button id="history-download" class="secondary">Download (JSON)</button>
+          <button id="history-clear" class="secondary">Clear</button>
+        </div>
+        <div id="history"></div>
+      </div>
 
       <div id="log"></div>
     </section>

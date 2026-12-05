@@ -78,18 +78,38 @@ steps:
 
 ### Steps
 
-| Step               | Arguments                        | Notes                                                                    |
-| ------------------ | -------------------------------- | ------------------------------------------------------------------------ |
-| `api.create`       | `sobject`, `fields`, `as`        | Result is the fields plus `Id`. Deleted after the test.                  |
-| `api.update`       | `sobject`, `id`, `fields`        |                                                                          |
-| `api.delete`       | `sobject`, `id`                  |                                                                          |
-| `api.query`        | `soql`, `as`                     | Result is `{ totalSize, records }`. Shorthand: `api.query: "SELECT ..."` |
-| `api.track`        | `soql`, `sobject?`, `as`         | Registers matching records for cleanup. Query must select `Id`.          |
-| `assert.equals`    | `actual`, `expected`, `message?` | `60000` and `"60000"` count as equal.                                    |
-| `assert.notEquals` | `actual`, `expected`, `message?` |                                                                          |
-| `assert.contains`  | `actual`, `expected`, `message?` | Substring of a string, or item in a list.                                |
-| `assert.exists`    | `actual`, `message?`             | Not null/empty. Shorthand: `assert.exists: $x.Id`                        |
-| `assert.record`    | see below                        | Checks a saved record's fields in one step.                              |
+| Step                   | Arguments                            | Notes                                                                                                                                    |
+| ---------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.create`           | `sobject`, `fields`, `as`            | Result is the fields plus `Id`. Deleted after the test.                                                                                  |
+| `api.update`           | `sobject`, `id`, `fields`            |                                                                                                                                          |
+| `api.delete`           | `sobject`, `id`                      |                                                                                                                                          |
+| `api.query`            | `soql`, `as`                         | Result is `{ totalSize, records }`. Shorthand: `api.query: "SELECT ..."`                                                                 |
+| `api.track`            | `soql`, `sobject?`, `as`             | Registers matching records for cleanup. Query must select `Id`.                                                                          |
+| `assert.equals`        | `actual`, `expected`, `message?`     | `60000` and `"60000"` count as equal.                                                                                                    |
+| `assert.notEquals`     | `actual`, `expected`, `message?`     |                                                                                                                                          |
+| `assert.contains`      | `actual`, `expected`, `message?`     | Substring of a string, or item in a list.                                                                                                |
+| `assert.exists`        | `actual`, `message?`                 | Not null/empty. Shorthand: `assert.exists: $x.Id`                                                                                        |
+| `assert.record`        | see below                            | Checks a saved record's fields in one step.                                                                                              |
+| `api.upsert`           | `sobject`, `match`, `fields?`, `as?` | Finds the one record matching `match`; creates it, or updates only the fields that differ.                                               |
+| `setting.set`          | `setting`, `for` or `name`, `values` | Custom setting values. `for: org` / `{ profile: ... }` / `{ user: ... }` (hierarchy) or `name:` (list). Only changed values are written. |
+| `permissionset.assign` | `permissionSet`, `user?`             | Assigns a permission set (API name or label) to a username (default: the running user), unless already assigned.                         |
+
+### Tasks (`kind: task`)
+
+Scripts that change the org on purpose - manual deployment steps, sandbox refresh steps - start with `kind: task`. A task keeps its changes (nothing is cleaned up). Use the steps that are safe to run again (`api.upsert`, `setting.set`, `permissionset.assign`): each reads the current value first and reports `created`, `updated (Field: "old" -> "new")` or `unchanged`, so rerunning a task, or finishing a half-failed run, does no harm.
+
+```yaml
+kind: task
+name: IMDRF record type ids in the Record Type IDs setting
+steps:
+  - name: Find the Annex E record type
+    assert.record:
+      { sobject: RecordType, where: "SobjectType = 'Code__c' AND Name = 'IMDRF Annex E'", count: 1, as: annexE }
+  - setting.set:
+      setting: Record_Type_IDs__c
+      for: org
+      values: { Code_IMDRF_Annex_E__c: $annexE.Id }
+```
 
 ### Checking a record's fields
 

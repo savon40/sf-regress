@@ -158,7 +158,8 @@ export async function runTest(
   }
 
   if (page) await (await page.catch(() => undefined))?.page.close().catch(() => {});
-  const cleanupResult = await cleanup.run(client);
+  // Tasks keep their changes; tests delete what they created.
+  const cleanupResult = test.kind === 'task' ? { deleted: [], errors: [] } : await cleanup.run(client);
   const status = error === undefined && steps.every((s) => s.status === 'passed') ? 'passed' : 'failed';
   const result: TestResult = {
     name: test.name,

@@ -97,8 +97,13 @@ export type FieldInfo = {
   relationshipName?: string | null;
 };
 
-/** A test after YAML parsing and validation, before any variables are resolved. */
+/**
+ * A script after YAML parsing and validation, before any variables are resolved.
+ * `test`: checks the org and deletes the records it created. `task`: changes the org on purpose
+ * (deployment / sandbox refresh steps) and keeps its changes.
+ */
 export type TestDefinition = {
+  kind: 'test' | 'task';
   name: string;
   description?: string;
   tags: string[];

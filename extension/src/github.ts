@@ -76,13 +76,33 @@ export class GitHubRepo {
   }
 
   /** Creates or updates one file in one commit. `sha` is required when the file exists. */
-  public async writeFile(path: string, content: string, message: string, branch?: string, sha?: string): Promise<void> {
-    await this.request('PUT', `${this.base}/contents/${encodePath(path)}`, {
-      message,
-      content: toBase64(content),
-      ...(branch ? { branch } : {}),
-      ...(sha ? { sha } : {}),
-    });
+  /**
+   * Creates or updates one file in one commit; returns the file's new sha. `sha` is the version
+   * being replaced: GitHub refuses the write if the file changed since (someone else's edit).
+   */
+  public async writeFile(
+    path: string,
+    content: string,
+    message: string,
+    branch?: string,
+    sha?: string
+  ): Promise<string> {
+    const result = await this.request<{ content: { sha: string } }>(
+      'PUT',
+      `${this.base}/contents/${encodePath(path)}`,
+      {
+        message,
+        content: toBase64(content),
+        ...(branch ? { branch } : {}),
+        ...(sha ? { sha } : {}),
+      }
+    );
+    return result.content.sha;
+  }
+
+  /** Deletes one file in one commit. `sha` is the version being deleted. */
+  public async deleteFile(path: string, sha: string, message: string, branch: string): Promise<void> {
+    await this.request('DELETE', `${this.base}/contents/${encodePath(path)}`, { message, sha, branch });
   }
 
   private headers(): Record<string, string> {
@@ -115,6 +135,7 @@ async function toError(response: Response, what: string): Promise<GitHubError> {
     401: 'The GitHub token is invalid or has expired. Create a new one in Settings.',
     403: 'The GitHub token is not allowed to do this. It needs "Contents: Read and write" on this repo.',
     404: 'Repo not found - check the name, and that the token was given access to this repo.',
+    409: 'This file changed on GitHub since you opened it. Click Refresh, then make your change again.',
   };
   return new GitHubError(
     hints[response.status] ?? `GitHub: ${what} failed (${response.status}) ${detail}`.trim(),

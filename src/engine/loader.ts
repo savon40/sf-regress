@@ -16,6 +16,7 @@ export class TestFileError extends Error {
 const identifier = z.string().regex(/^[A-Za-z_]\w*$/, 'must be a simple name (letters, digits, underscore)');
 
 const testSchema = z.strictObject({
+  kind: z.enum(['test', 'task']).default('test'),
   name: z.string().min(1),
   description: z.string().optional(),
   tags: z.array(z.string()).default([]),
@@ -70,6 +71,7 @@ export function parseTest(text: string, file = '<inline>'): TestDefinition {
   if (issues.length > 0) throw new TestFileError(file, issues);
 
   return {
+    kind: parsed.data.kind,
     name: parsed.data.name,
     description: parsed.data.description,
     tags: parsed.data.tags,

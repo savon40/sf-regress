@@ -1,50 +1,48 @@
 import { parseTest, TestFileError } from '../../src/engine/loader.js';
 import { isProduction, runTests, type RunEvent } from '../../src/engine/runner.js';
-import type { OrgClient, OrgInfo, StepResult, TestDefinition } from '../../src/engine/types.js';
+import type { OrgClient, OrgInfo, StepDefinition, StepResult, TestDefinition } from '../../src/engine/types.js';
 import { GitHubRepo, NEW_REPO_URL, newTokenUrl, parseRepo, type RepoInfo, type ScriptFile } from './github.js';
+import { addRun, clearHistory, downloadHistory, loadHistory, type LogLine } from './history.js';
 import { findSession, orgClient, type OrgSession } from './org.js';
-import { displayName, groupOf, GROUPS, STARTER_FILES } from './repo-setup.js';
+import { displayName, groupOf, GROUPS, STARTER_FILES, TEMPLATES } from './repo-setup.js';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings.js';
 import { tabSession } from './tab-transport.js';
 
-const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
-
-// Setup view
-const setupView = $<HTMLElement>('setup');
-const repoInput = $<HTMLInputElement>('repo');
-const tokenInput = $<HTMLInputElement>('token');
-const connectButton = $<HTMLButtonElement>('connect');
-const cancelSetupButton = $<HTMLButtonElement>('cancel-setup');
-const disconnectButton = $<HTMLButtonElement>('disconnect');
-const setupLog = $<HTMLDivElement>('setup-log');
-
-// Main view
-const mainView = $<HTMLElement>('main');
-const orgBox = $<HTMLDivElement>('org');
-const repoName = $<HTMLSpanElement>('repo-name');
-const scriptsBox = $<HTMLDivElement>('scripts');
-const selectedBox = $<HTMLDivElement>('selected');
-const logBox = $<HTMLDivElement>('log');
-const yamlBox = $<HTMLTextAreaElement>('yaml');
-const runSelectedButton = $<HTMLButtonElement>('run-selected');
-const runScratchButton = $<HTMLButtonElement>('run-scratch');
-const busyButtons = [
-  connectButton,
-  $<HTMLButtonElement>('check'),
-  runSelectedButton,
-  runScratchButton,
-  $<HTMLButtonElement>('refresh'),
-];
-
-const SCRATCH_KEY = 'scriptYaml';
-const SCRATCH_EXAMPLE = STARTER_FILES.find((f) => f.path.startsWith('tests/'))?.content ?? '';
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+const button = (id: string): HTMLButtonElement => $<HTMLButtonElement>(id);
 
 type Tone = 'ok' | 'err' | 'dim' | '';
+type Tab = 'tests' | 'deploy' | 'refresh' | 'history';
+
+const TAB_BLURBS: Record<Exclude<Tab, 'history'>, string> = {
+  tests: 'Regression tests check the org. Records they create are deleted after each run.',
+  deploy: 'Deployment tasks are manual deployment steps: run them in QA, then UAT, then Prod. Their changes are kept.',
+  refresh: 'Sandbox refresh tasks fix up a sandbox after a refresh. Their changes are kept.',
+};
+
+// Buttons disabled while something runs. (The production confirmation's buttons stay enabled.)
+const busyButtons = [
+  'connect',
+  'check',
+  'refresh',
+  'new-script',
+  'run-selected',
+  'edit-selected',
+  'delete-selected',
+  'delete-yes',
+  'editor-save',
+  'editor-try',
+].map(button);
 
 let settings: Settings | undefined;
 let repo: GitHubRepo | undefined;
 let repoInfo: RepoInfo | undefined;
+let files: ScriptFile[] = [];
+let activeTab: Tab = 'tests';
 let selected: { file: ScriptFile; text: string } | undefined;
+let editing: { group: string; file?: ScriptFile } | undefined;
+/** Lines of the run in progress, for history. */
+let runLines: LogLine[] | undefined;
 
 function write(box: HTMLElement, message: string, tone: Tone = ''): void {
   const line = document.createElement('div');
@@ -52,8 +50,9 @@ function write(box: HTMLElement, message: string, tone: Tone = ''): void {
   if (tone) line.className = tone;
   box.append(line);
   line.scrollIntoView({ block: 'nearest' });
+  if (box === $('log')) runLines?.push({ text: message, tone });
 }
-const log = (message: string, tone: Tone = ''): void => write(logBox, message, tone);
+const log = (message: string, tone: Tone = ''): void => write($('log'), message, tone);
 
 async function guarded(box: HTMLElement, action: () => Promise<void>): Promise<void> {
   for (const b of busyButtons) b.disabled = true;
@@ -66,152 +65,261 @@ async function guarded(box: HTMLElement, action: () => Promise<void>): Promise<v
   }
 }
 
-// ---- Views -----------------------------------------------------------------------------------
-
-function showSetup(editing: boolean): void {
-  mainView.hidden = true;
-  setupView.hidden = false;
-  setupLog.replaceChildren();
-  repoInput.value = settings?.repo ?? '';
-  tokenInput.value = '';
-  tokenInput.placeholder = editing && settings ? 'Saved - leave blank to keep it' : 'github_pat_...';
-  cancelSetupButton.hidden = !editing;
-  disconnectButton.hidden = !editing;
-}
-
-async function showMain(): Promise<void> {
-  setupView.hidden = true;
-  mainView.hidden = false;
-  await loadScripts();
-}
-
-// ---- Setup -------------------------------------------------------------------------------------
-
-$<HTMLButtonElement>('open-new-repo').addEventListener('click', () => void chrome.tabs.create({ url: NEW_REPO_URL }));
-$<HTMLButtonElement>('open-new-token').addEventListener('click', () => {
-  void chrome.tabs.create({ url: newTokenUrl(parseRepo(repoInput.value)?.owner) });
-});
-cancelSetupButton.addEventListener('click', () => void showMain());
-disconnectButton.addEventListener('click', () =>
-  guarded(setupLog, async () => {
-    await clearSettings();
-    settings = undefined;
-    showSetup(false);
-    write(setupLog, 'Disconnected. The token was removed from this browser.', 'ok');
-  })
-);
-
-connectButton.addEventListener('click', () =>
-  guarded(setupLog, async () => {
-    setupLog.replaceChildren();
-    const ref = parseRepo(repoInput.value);
-    if (!ref) throw new Error('Enter the repo as owner/name, or paste its GitHub URL.');
-    const token =
-      tokenInput.value.trim() || (settings?.repo === `${ref.owner}/${ref.name}` ? settings.githubToken : '');
-    if (!token) throw new Error('Paste the token from step 2.');
-
-    write(setupLog, `Checking ${ref.owner}/${ref.name}...`);
-    const candidate = new GitHubRepo(token, ref);
-    const info = await candidate.info();
-    if (!info.canWrite)
-      throw new Error('The token can read this repo but not save to it. Give it "Contents: Read and write".');
-    if (!info.private)
-      write(
-        setupLog,
-        'Note: this repo is public. Scripts can name your orgs and fields - a private repo is safer.',
-        'err'
-      );
-
-    if (info.empty) {
-      write(setupLog, 'The repo is empty - adding the folders, a README and an example test...');
-      for (const file of STARTER_FILES) {
-        // eslint-disable-next-line no-await-in-loop
-        await candidate.writeFile(file.path, file.content, `ForceClaw Steps: add ${file.path}`);
-        write(setupLog, `  added ${file.path}`, 'dim');
-      }
-    }
-    settings = { repo: `${ref.owner}/${ref.name}`, githubToken: token };
-    await saveSettings(settings);
-    write(setupLog, 'Connected.', 'ok');
-    await showMain();
-  })
-);
-
-// ---- Scripts -----------------------------------------------------------------------------------
-
-async function loadScripts(): Promise<void> {
-  if (!settings) return;
-  const ref = parseRepo(settings.repo);
-  if (!ref) return showSetup(true);
-  repo = new GitHubRepo(settings.githubToken, ref);
-  repoName.textContent = settings.repo;
-  scriptsBox.replaceChildren();
-  selectedBox.hidden = true;
-  selected = undefined;
-  await guarded(logBox, async () => {
-    repoInfo = await (repo as GitHubRepo).info();
-    repoName.textContent = `${settings?.repo ?? ''} (${repoInfo.defaultBranch})`;
-    renderScripts(await (repo as GitHubRepo).listScripts(repoInfo.defaultBranch));
-  });
-}
-
-function renderScripts(files: ScriptFile[]): void {
-  scriptsBox.replaceChildren();
-  if (files.length === 0) {
-    write(scriptsBox, 'No scripts yet. Add YAML files under tests/, tasks/deploy/ or tasks/refresh/.', 'dim');
-    return;
-  }
-  const groups = [...GROUPS.map((g) => g.key), 'other'];
-  for (const key of groups) {
-    const inGroup = files.filter((f) => groupOf(f.path).key === key);
-    if (inGroup.length === 0) continue;
-    const section = document.createElement('div');
-    section.className = 'group';
-    const heading = document.createElement('h3');
-    heading.textContent = groupOf(inGroup[0].path).title;
-    section.append(heading);
-    for (const file of inGroup) {
-      const button = document.createElement('button');
-      button.className = 'script';
-      button.textContent = displayName(file.path);
-      button.title = file.path;
-      button.addEventListener('click', () => void selectScript(file, button));
-      section.append(button);
-    }
-    scriptsBox.append(section);
-  }
-}
-
-async function selectScript(file: ScriptFile, button: HTMLButtonElement): Promise<void> {
-  for (const b of Array.from(scriptsBox.querySelectorAll('.script'))) b.classList.remove('selected');
-  button.classList.add('selected');
-  await guarded(logBox, async () => {
-    if (!repo || !repoInfo) return;
-    const text = await repo.readFile(file.path, repoInfo.defaultBranch);
-    selected = { file, text };
-    selectedBox.hidden = false;
-    $('sel-path').textContent = file.path;
-    $('sel-yaml').textContent = text;
-    try {
-      const test = parseTest(text, file.path);
-      $('sel-title').textContent = test.name;
-      $('sel-desc').textContent = test.description ?? `${test.steps.length} steps`;
-      runSelectedButton.disabled = false;
-    } catch (error) {
-      $('sel-title').textContent = displayName(file.path);
-      $('sel-desc').textContent = describeParseError(error);
-      runSelectedButton.disabled = true;
-    }
-  });
-}
-
-// ---- Running -----------------------------------------------------------------------------------
-
 function describeParseError(error: unknown): string {
   if (error instanceof TestFileError)
     return `This script is not valid:\n${error.issues.map((i) => `  - ${i}`).join('\n')}`;
   return error instanceof Error ? error.message : String(error);
 }
+
+// ---- Setup ---------------------------------------------------------------------------------------
+
+function showSetup(editingSettings: boolean): void {
+  $('main').hidden = true;
+  $('setup').hidden = false;
+  $('setup-log').replaceChildren();
+  $<HTMLInputElement>('repo').value = settings?.repo ?? '';
+  const token = $<HTMLInputElement>('token');
+  token.value = '';
+  token.placeholder = editingSettings && settings ? 'Saved - leave blank to keep it' : 'github_pat_...';
+  button('cancel-setup').hidden = !editingSettings;
+  button('disconnect').hidden = !editingSettings;
+}
+
+async function showMain(): Promise<void> {
+  $('setup').hidden = true;
+  $('main').hidden = false;
+  await loadScripts();
+}
+
+button('open-new-repo').addEventListener('click', () => void chrome.tabs.create({ url: NEW_REPO_URL }));
+button('open-new-token').addEventListener('click', () => {
+  void chrome.tabs.create({ url: newTokenUrl(parseRepo($<HTMLInputElement>('repo').value)?.owner) });
+});
+button('cancel-setup').addEventListener('click', () => void showMain());
+button('disconnect').addEventListener('click', () =>
+  guarded($('setup-log'), async () => {
+    await clearSettings();
+    settings = undefined;
+    showSetup(false);
+    write($('setup-log'), 'Disconnected. The token was removed from this browser.', 'ok');
+  })
+);
+
+button('connect').addEventListener('click', () =>
+  guarded($('setup-log'), async () => {
+    const out = $('setup-log');
+    out.replaceChildren();
+    const ref = parseRepo($<HTMLInputElement>('repo').value);
+    if (!ref) throw new Error('Enter the repo as owner/name, or paste its GitHub URL.');
+    const typed = $<HTMLInputElement>('token').value.trim();
+    const token = typed || (settings?.repo === `${ref.owner}/${ref.name}` ? settings.githubToken : '');
+    if (!token) throw new Error('Paste the token from step 2.');
+
+    write(out, `Checking ${ref.owner}/${ref.name}...`);
+    const candidate = new GitHubRepo(token, ref);
+    const info = await candidate.info();
+    if (!info.canWrite)
+      throw new Error('The token can read this repo but not save to it. Give it "Contents: Read and write".');
+    if (!info.private)
+      write(out, 'Note: this repo is public. Scripts can name your orgs and fields - a private repo is safer.', 'err');
+    if (info.empty) {
+      write(out, 'The repo is empty - adding the folders, a README and an example test...');
+      for (const file of STARTER_FILES) {
+        // eslint-disable-next-line no-await-in-loop
+        await candidate.writeFile(file.path, file.content, `ForceClaw Steps: add ${file.path}`);
+        write(out, `  added ${file.path}`, 'dim');
+      }
+    }
+    settings = { repo: `${ref.owner}/${ref.name}`, githubToken: token };
+    await saveSettings(settings);
+    write(out, 'Connected.', 'ok');
+    await showMain();
+  })
+);
+
+// ---- Tabs and script list ----------------------------------------------------------------------
+
+async function loadScripts(selectPath?: string): Promise<void> {
+  if (!settings) return;
+  const ref = parseRepo(settings.repo);
+  if (!ref) return showSetup(true);
+  repo = new GitHubRepo(settings.githubToken, ref);
+  $('repo-name').textContent = settings.repo;
+  await guarded($('log'), async () => {
+    repoInfo = await (repo as GitHubRepo).info();
+    $('repo-name').textContent = `${settings?.repo ?? ''} (${repoInfo.defaultBranch})`;
+    files = await (repo as GitHubRepo).listScripts(repoInfo.defaultBranch);
+  });
+  await setTab(activeTab, selectPath);
+}
+
+async function setTab(tab: Tab, selectPath?: string): Promise<void> {
+  activeTab = tab;
+  for (const t of Array.from(document.querySelectorAll<HTMLButtonElement>('#tabs .tab'))) {
+    t.classList.toggle('active', t.dataset.tab === tab);
+  }
+  closeEditor();
+  $('history-view').hidden = tab !== 'history';
+  $('list-view').hidden = tab === 'history';
+  if (tab === 'history') return renderHistory();
+
+  $('tab-blurb').textContent = TAB_BLURBS[tab];
+  clearSelection();
+  const box = $('scripts');
+  box.replaceChildren();
+  const inTab = files.filter((f) => groupOf(f.path).key === tab);
+  if (inTab.length === 0) {
+    const folder = GROUPS.find((g) => g.key === tab)?.folder ?? '';
+    write(box, `Nothing here yet. Click "+ New", or add YAML files to ${folder} in the repo.`, 'dim');
+  }
+  for (const file of inTab) {
+    const item = document.createElement('button');
+    item.className = 'script';
+    item.textContent = displayName(file.path);
+    item.title = file.path;
+    item.dataset.path = file.path;
+    item.addEventListener('click', () => void selectScript(file));
+    box.append(item);
+  }
+  const toSelect = selectPath ? inTab.find((f) => f.path === selectPath) : undefined;
+  if (toSelect) await selectScript(toSelect);
+}
+
+for (const t of Array.from(document.querySelectorAll<HTMLButtonElement>('#tabs .tab'))) {
+  t.addEventListener('click', () => void setTab(t.dataset.tab as Tab));
+}
+
+function clearSelection(): void {
+  selected = undefined;
+  $('selected').hidden = true;
+  $('delete-confirm').hidden = true;
+}
+
+async function selectScript(file: ScriptFile): Promise<void> {
+  for (const item of Array.from(document.querySelectorAll<HTMLElement>('#scripts .script'))) {
+    item.classList.toggle('selected', item.dataset.path === file.path);
+  }
+  await guarded($('log'), async () => {
+    if (!repo || !repoInfo) return;
+    const text = await repo.readFile(file.path, repoInfo.defaultBranch);
+    selected = { file, text };
+    $('selected').hidden = false;
+    $('delete-confirm').hidden = true;
+    $('sel-path').textContent = file.path;
+    $('sel-yaml').textContent = text;
+    try {
+      const test = parseTest(text, file.path);
+      $('sel-title').textContent = test.name;
+      const kind =
+        test.kind === 'task' ? 'Task - changes are kept.' : 'Test - records it creates are deleted after the run.';
+      $('sel-desc').textContent = [test.description, kind].filter(Boolean).join('\n');
+      button('run-selected').hidden = false;
+    } catch (error) {
+      $('sel-title').textContent = displayName(file.path);
+      $('sel-desc').textContent = describeParseError(error);
+      button('run-selected').hidden = true;
+    }
+  });
+}
+
+// ---- Editing -------------------------------------------------------------------------------------
+
+function openEditor(group: string, file?: ScriptFile, text?: string): void {
+  editing = { group, file };
+  $('list-view').hidden = true;
+  $('editor').hidden = false;
+  $('editor-log').replaceChildren();
+  const folder = GROUPS.find((g) => g.key === group)?.folder ?? '';
+  $('editor-title').textContent = file ? `Edit ${file.path}` : `New ${group === 'tests' ? 'test' : 'task'}`;
+  $('editor-name-row').hidden = Boolean(file);
+  $<HTMLInputElement>('editor-name').value = '';
+  $('editor-folder').textContent = `Saved as ${folder}<file name>.yaml`;
+  $<HTMLTextAreaElement>('editor-text').value = text ?? TEMPLATES[group] ?? '';
+}
+
+function closeEditor(): void {
+  editing = undefined;
+  $('editor').hidden = true;
+  if (activeTab !== 'history') $('list-view').hidden = false;
+}
+
+button('new-script').addEventListener('click', () => openEditor(activeTab));
+button('edit-selected').addEventListener('click', () => {
+  if (selected) openEditor(groupOf(selected.file.path).key, selected.file, selected.text);
+});
+button('editor-cancel').addEventListener('click', () => closeEditor());
+
+function fileSlug(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/\.ya?ml$/, '')
+    .replace(/[^a-z0-9/]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+button('editor-save').addEventListener('click', () =>
+  guarded($('editor-log'), async () => {
+    if (!editing || !repo || !repoInfo) return;
+    const out = $('editor-log');
+    out.replaceChildren();
+    const text = $<HTMLTextAreaElement>('editor-text').value;
+    const group = GROUPS.find((g) => g.key === editing?.group);
+    let path = editing.file?.path;
+    if (!path) {
+      const slug = fileSlug($<HTMLInputElement>('editor-name').value);
+      if (!slug) throw new Error('Give the file a name.');
+      path = `${group?.folder ?? ''}${slug}.yaml`;
+      if (files.some((f) => f.path === path)) throw new Error(`${path} already exists. Pick another name.`);
+    }
+    let test: TestDefinition;
+    try {
+      test = parseTest(text, path);
+    } catch (error) {
+      throw new Error(describeParseError(error));
+    }
+    const isTaskFolder = group?.key !== 'tests';
+    if (isTaskFolder && test.kind !== 'task') {
+      write(
+        out,
+        'Note: this is in a task folder but has no "kind: task", so records it creates will be deleted after each run.',
+        'err'
+      );
+    }
+    const message = `${editing.file ? 'Update' : 'Add'} ${path} (ForceClaw Steps)`;
+    await repo.writeFile(path, text, message, repoInfo.defaultBranch, editing.file?.sha);
+    write(out, `Saved ${path}.`, 'ok');
+    closeEditor();
+    log(`Saved ${path} to ${settings?.repo ?? 'the repo'}.`, 'ok');
+    await loadScripts(path);
+  })
+);
+
+button('editor-try').addEventListener('click', () =>
+  guarded($('log'), () => run($<HTMLTextAreaElement>('editor-text').value, editing?.file?.path ?? 'unsaved script'))
+);
+
+// ---- Deleting --------------------------------------------------------------------------------------
+
+button('delete-selected').addEventListener('click', () => {
+  if (!selected) return;
+  $('delete-path').textContent = selected.file.path;
+  $('delete-confirm').hidden = false;
+});
+button('delete-no').addEventListener('click', () => {
+  $('delete-confirm').hidden = true;
+});
+button('delete-yes').addEventListener('click', () =>
+  guarded($('log'), async () => {
+    if (!selected || !repo || !repoInfo) return;
+    const { path, sha } = selected.file;
+    await repo.deleteFile(path, sha, `Delete ${path} (ForceClaw Steps)`, repoInfo.defaultBranch);
+    log(`Deleted ${path} from ${settings?.repo ?? 'the repo'}.`, 'ok');
+    await loadScripts();
+  })
+);
+
+// ---- Running ---------------------------------------------------------------------------------------
 
 async function connectOrg(): Promise<{ tab: chrome.tabs.Tab; session: OrgSession; client: OrgClient; org: OrgInfo }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -220,9 +328,10 @@ async function connectOrg(): Promise<{ tab: chrome.tabs.Tab; session: OrgSession
   const client = orgClient(session);
   const org = await client.getOrgInfo();
   const prod = isProduction(org);
-  orgBox.className = prod ? 'prod' : '';
+  const box = $('org');
+  box.className = prod ? 'prod' : '';
   const kind = prod ? 'PRODUCTION' : org.isSandbox ? 'sandbox' : org.organizationType;
-  orgBox.textContent = `${org.name} (${org.orgId}) - ${kind}\n${org.username ?? 'unknown user'}`;
+  box.textContent = `${org.name} (${org.orgId}) - ${kind}\n${org.username ?? 'unknown user'}`;
   return { tab, session, client, org };
 }
 
@@ -247,50 +356,143 @@ function onEvent(event: RunEvent): void {
     for (const d of result.cleanup.deleted) log(`  cleaned up ${d.sobject} ${d.id}`, 'dim');
     for (const e of result.cleanup.errors) log(`  could not clean up ${e.sobject} ${e.id}: ${e.error}`, 'err');
     const seconds = (result.durationMs / 1000).toFixed(1);
-    log(
-      result.status === 'passed' ? `Passed in ${seconds}s` : `Failed after ${seconds}s`,
-      result.status === 'passed' ? 'ok' : 'err'
-    );
+    const passed = result.status === 'passed';
+    log(passed ? `Passed in ${seconds}s` : `Failed after ${seconds}s`, passed ? 'ok' : 'err');
   }
 }
 
-async function run(text: string, file: string): Promise<void> {
-  logBox.replaceChildren();
+/** One line per step for the production plan. */
+function planLine(step: StepDefinition): string {
+  if (step.name) return `${step.name} (${step.type})`;
+  const args = JSON.stringify(step.args);
+  return `${step.type} ${args.length > 90 ? `${args.slice(0, 87)}...` : args}`;
+}
+
+/** Shows the plan and waits for the user to type the org name. Resolves false on Cancel. */
+function confirmProduction(test: TestDefinition, org: OrgInfo): Promise<boolean> {
+  const panel = $('prod-confirm');
+  const typed = $<HTMLInputElement>('prod-typed');
+  const yes = button('prod-yes');
+  const no = button('prod-no');
+  $('prod-script').textContent = test.name;
+  $('prod-org').textContent = org.name;
+  const plan = $('prod-plan');
+  plan.replaceChildren(
+    ...test.steps.map((step) => {
+      const item = document.createElement('li');
+      item.textContent = planLine(step);
+      return item;
+    })
+  );
+  typed.value = '';
+  yes.disabled = true;
+  panel.hidden = false;
+  panel.scrollIntoView({ block: 'start' });
+  typed.focus();
+  return new Promise((resolve) => {
+    const finish = (ok: boolean): void => {
+      panel.hidden = true;
+      typed.oninput = null;
+      yes.onclick = null;
+      no.onclick = null;
+      resolve(ok);
+    };
+    typed.oninput = (): void => {
+      yes.disabled = typed.value.trim() !== org.name.trim();
+    };
+    yes.onclick = (): void => finish(true);
+    no.onclick = (): void => finish(false);
+  });
+}
+
+async function run(text: string, path: string): Promise<void> {
+  $('log').replaceChildren();
   let test: TestDefinition;
   try {
-    test = parseTest(text, file);
+    test = parseTest(text, path);
   } catch (error) {
     throw new Error(describeParseError(error));
   }
   const { tab, session, client, org } = await connectOrg();
-  if (isProduction(org)) {
-    // Running in production needs a plan and a typed confirmation - coming next (E3).
-    throw new Error('This org is production. Running scripts in production is not enabled yet.');
+  const production = isProduction(org);
+  if (production) {
+    if (test.kind === 'test' && !test.allowProduction) {
+      throw new Error(
+        'This org is production. Regression tests only run there if the test says "allowProduction: true".'
+      );
+    }
+    if (!(await confirmProduction(test, org))) {
+      log('Cancelled - nothing was run.', 'dim');
+      return;
+    }
   }
-  await runTests([test], client, { onEvent, browser: async () => tabSession(tab.id as number, session.uiOrigin) });
+
+  runLines = [];
+  try {
+    const summary = await runTests([test], client, {
+      onEvent,
+      allowProduction: production,
+      browser: async () => tabSession(tab.id as number, session.uiOrigin),
+    });
+    await addRun({
+      at: new Date().toISOString(),
+      script: test.name,
+      path,
+      kind: test.kind,
+      org: org.name,
+      orgId: org.orgId,
+      production,
+      user: org.username,
+      status: summary.failed > 0 ? 'failed' : 'passed',
+      lines: runLines,
+    });
+  } finally {
+    runLines = undefined;
+  }
 }
 
-$<HTMLButtonElement>('check').addEventListener('click', () =>
-  guarded(logBox, async () => {
+button('check').addEventListener('click', () =>
+  guarded($('log'), async () => {
     const { org } = await connectOrg();
     log(`Connected to ${org.name} as ${org.username ?? 'unknown user'}.`, 'ok');
   })
 );
-$<HTMLButtonElement>('refresh').addEventListener('click', () => void loadScripts());
-$<HTMLButtonElement>('settings').addEventListener('click', () => showSetup(true));
-runSelectedButton.addEventListener('click', () =>
-  guarded(logBox, async () => {
+button('refresh').addEventListener('click', () => void loadScripts(selected?.file.path));
+button('settings').addEventListener('click', () => showSetup(true));
+button('run-selected').addEventListener('click', () =>
+  guarded($('log'), async () => {
     if (selected) await run(selected.text, selected.file.path);
   })
 );
-runScratchButton.addEventListener('click', () => guarded(logBox, () => run(yamlBox.value, 'pasted script')));
 
-// ---- Start ---------------------------------------------------------------------------------------
+// ---- History ---------------------------------------------------------------------------------------
 
-void chrome.storage.local.get(SCRATCH_KEY).then((stored) => {
-  yamlBox.value = typeof stored[SCRATCH_KEY] === 'string' ? (stored[SCRATCH_KEY] as string) : SCRATCH_EXAMPLE;
-});
-yamlBox.addEventListener('input', () => void chrome.storage.local.set({ [SCRATCH_KEY]: yamlBox.value }));
+async function renderHistory(): Promise<void> {
+  const box = $('history');
+  box.replaceChildren();
+  const runs = await loadHistory();
+  if (runs.length === 0) write(box, 'No runs yet. Runs from this browser show up here.', 'dim');
+  for (const r of runs) {
+    const item = document.createElement('details');
+    item.className = 'run';
+    const summary = document.createElement('summary');
+    const when = new Date(r.at).toLocaleString();
+    summary.textContent = `${r.status === 'passed' ? '✓' : '✗'} ${r.script} - ${r.org}${
+      r.production ? ' (PRODUCTION)' : ''
+    } - ${when}`;
+    summary.className = r.status === 'passed' ? 'ok' : 'err';
+    const lines = document.createElement('div');
+    lines.className = 'lines';
+    for (const l of r.lines) write(lines, l.text, l.tone as Tone);
+    item.append(summary, lines);
+    box.append(item);
+  }
+}
+
+button('history-download').addEventListener('click', () => void loadHistory().then(downloadHistory));
+button('history-clear').addEventListener('click', () => void clearHistory().then(renderHistory));
+
+// ---- Start -----------------------------------------------------------------------------------------
 
 void loadSettings().then((loaded) => {
   settings = loaded;

@@ -14,6 +14,7 @@ import {
   browserSelect,
 } from './browser.js';
 import type { StepType } from './step.js';
+import { apiUpsert, permissionSetAssign, settingSet } from './upsert.js';
 
 /** All step types. Adding a step type = write its module, add it here. */
 const STEP_TYPES: StepType[] = [
@@ -22,6 +23,9 @@ const STEP_TYPES: StepType[] = [
   apiDelete,
   apiQuery,
   apiTrack,
+  apiUpsert,
+  settingSet,
+  permissionSetAssign,
   assertEquals,
   assertNotEquals,
   assertContains,
