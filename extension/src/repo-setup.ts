@@ -32,6 +32,9 @@ them from here and runs them against the org open in your browser tab.
 | \`tasks/deploy/\` | Manual deployment steps (custom settings, permission set assignments, ...), run in QA, then UAT, then Prod | Changes are kept |
 | \`tasks/refresh/\` | Steps to run after a sandbox refresh (custom settings, named credentials, ...) | Changes are kept |
 
+\`FORCECLAW.md\` holds your team's notes for the AI that writes scripts (conventions, users,
+environments). Keep it up to date - it is read every time a script is created or changed.
+
 Each script is one YAML file, reviewed like code. Write them by hand for now; creating them in the
 extension (describe in plain English, or record yourself doing it) is coming.
 
@@ -79,8 +82,39 @@ Steps to run after a sandbox is refreshed: custom setting values, named credenti
 integration users' emails, scheduled jobs, and so on.
 `;
 
+/** The team's notes for the AI: read at the start of every "+ New" / "Change it" conversation. */
+export const TEAM_NOTES = 'FORCECLAW.md';
+
+export const TEAM_NOTES_TEMPLATE = `# Notes for the ForceClaw Steps AI
+
+The AI reads this file every time someone creates or changes a script with "+ New" or "Change it".
+Write down what it can't learn from the org itself: your conventions, people, environments, and
+things to always or never do. Plain English is fine. Delete the examples that don't apply.
+
+## Our org
+
+- Example: We use Opportunity record types "New Business" and "Renewal"; most tests should use New Business.
+- Example: Integration user: integration@acme.com (in sandboxes the username ends in .<sandbox name>, e.g. integration@acme.com.qa).
+
+## Environments
+
+- Example: Sandboxes: dev, qa, uat. Production is "Acme Corp".
+- Example: Endpoints - QA: https://qa.api.acme.com, UAT: https://uat.api.acme.com, Prod: https://api.acme.com
+
+## Conventions
+
+- Example: Test record names start with "ZZ Test".
+- Example: Name deployment tasks after the Jira ticket, e.g. "SF-1234 Partner record type setting".
+
+## Always / never
+
+- Example: Never change the System Administrator profile's settings.
+- Example: Always check custom setting changes with assert.record after setting them.
+`;
+
 export const STARTER_FILES: Array<{ path: string; content: string }> = [
   { path: 'README.md', content: README },
+  { path: TEAM_NOTES, content: TEAM_NOTES_TEMPLATE },
   { path: 'tests/example-new-account.yaml', content: EXAMPLE_TEST },
   { path: 'tasks/deploy/README.md', content: DEPLOY_README },
   { path: 'tasks/refresh/README.md', content: REFRESH_README },

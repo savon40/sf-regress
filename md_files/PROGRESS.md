@@ -9,8 +9,8 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 | --------------------------------------------------- | ----------- | --------- |
 | E1 - Extension spike (session API call + CDP drive) | Done        | `ff66715` |
 | E2 - Browser-safe engine, driver interfaces         | Done        | `c1c0ac9` |
-| E3 - Run from extension, GitHub repo, `kind: task`  | In progress |           |
-| E4 - Create from a description in the extension     | Not started |           |
+| E3 - Run from extension, GitHub repo, `kind: task`  | Done        | `47abd03` |
+| E4 - Create from a description in the extension     | In progress |           |
 | E5 - Record in the extension                        | Not started |           |
 
 CLI milestones:
@@ -25,12 +25,28 @@ CLI milestones:
 
 ## Next session - pick up here
 
-1. E3 live check: tabs; New -> save -> appears in the repo; Edit -> save; Delete; a real task on `regress-dev` (create a hierarchy custom setting there, run a `setting.set` task twice: "created/updated" then "unchanged"); History tab. Test repo: `savon40/forceclaw-steps`.
-2. Then E4 (create from a description in the extension)
+1. E4 live check (reload the extension - the manifest changed): save an Anthropic key, "+ New" in each tab, describe a task (e.g. a custom setting value from a record type id), answer the AI's questions, run it when asked, ask for a change, save; "Change it" on an existing script
+2. E3 leftovers: a real `setting.set` task run twice on `regress-dev` ("created/updated" then "unchanged")
 
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
 
-## E3 - run saved scripts from GitHub (in progress)
+## E4 - create from a description (in progress)
+
+The goal: people don't write YAML. They describe the steps (or later record them, E5) and review plain-English steps.
+
+- [x] "+ New" opens a conversation: describe the steps or paste them from a doc; the AI reads the org's metadata (now including custom settings and setup objects like RecordType, Profile, PermissionSet), asks questions (one answer box each), drafts, tries it on the org and fixes failures (`extension/src/create.ts`)
+- [x] Prompt knows tasks: `kind: task`, `setting.set` / `permissionset.assign` / `api.upsert`, `assert.record` lookups instead of hard-coded ids, API steps instead of the clicks people write down, no `$run.id`, no secrets (`src/engine/author/prompt.ts`)
+- [x] Tests are tried automatically (cleanup makes it safe); a task's trial run asks first ("Run it now" / "Not now") and goes into History
+- [x] Draft shown as plain-English steps (`src/engine/describe.ts`), notes to check, the trial result; ask for changes in the same conversation; save names the file from the script name
+- [x] "Change it" on a saved script: describe the change, the AI rewrites the script, save commits it over the old one. "Edit YAML" stays for small fixes
+- [x] Plain-English steps also in the selected script and the production plan
+- [x] Anthropic key: a one-time card at the top of the main view until a key is saved (also on the Settings screen); kept in this browser, sent only to Anthropic. Refused in production orgs
+- [x] The AI knows the product: "About ForceClaw Steps" in the system prompt (what it is, the three kinds of script, users are mostly admins, no AI at run time)
+- [x] Team notes: `FORCECLAW.md` in the scripts repo (conventions, users, environments, always/never) is sent at the start of every conversation. New repos get a template; existing repos get an "Add it" offer in the conversation that commits the template and opens it on GitHub
+- [ ] Live check (see "Next session")
+- Notes: bundle is now ~2 MB (Anthropic SDK); a closed side panel loses the conversation
+
+## E3 - run saved scripts from GitHub (done)
 
 Repo layout: `tests/` (regression tests), `tasks/deploy/` (deployment tasks), `tasks/refresh/` (sandbox refresh tasks); other YAML shows as "Other scripts".
 

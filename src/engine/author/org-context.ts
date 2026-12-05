@@ -24,6 +24,7 @@ export type GlobalObject = {
   createable?: boolean;
   queryable?: boolean;
   layoutable?: boolean;
+  customSetting?: boolean;
   deprecatedAndHidden?: boolean;
 };
 
@@ -94,7 +95,13 @@ export type ObjectContext = {
   approvalProcesses: Array<{ name: string; developerName: string; active: boolean }>;
 };
 
-export type ObjectSummary = { name: string; label: string; labelPlural?: string; custom: boolean };
+export type ObjectSummary = {
+  name: string;
+  label: string;
+  labelPlural?: string;
+  custom: boolean;
+  customSetting?: boolean;
+};
 
 /** Picklists with more values than this are cut short in the prompt. */
 export const MAX_PICKLIST_VALUES = 50;
@@ -114,7 +121,23 @@ const SKIPPED_FIELDS = new Set([
 /** Object name suffixes for system objects nobody writes tests against. */
 const SYSTEM_SUFFIXES = ['History', 'Share', 'Feed', 'ChangeEvent', 'Tag', '__hd', '__mdt', '__e', '__x', '__b'];
 
-/** Objects a test could plausibly use: createable or queryable, has a page, not a system object. */
+/** Setup objects without page layouts that tasks look up or change. */
+const SETUP_OBJECTS = new Set([
+  'RecordType',
+  'Profile',
+  'PermissionSet',
+  'PermissionSetGroup',
+  'PermissionSetAssignment',
+  'Group',
+  'GroupMember',
+  'UserRole',
+  'BusinessHours',
+]);
+
+/**
+ * Objects a script could plausibly use: records with a page, custom settings and a few setup
+ * objects (record types, profiles, permission sets, ...). System objects are left out.
+ */
 export async function listObjects(source: MetadataSource): Promise<ObjectSummary[]> {
   const objects = await source.describeGlobal();
   return objects
@@ -122,10 +145,16 @@ export async function listObjects(source: MetadataSource): Promise<ObjectSummary
       (o) =>
         !o.deprecatedAndHidden &&
         o.queryable !== false &&
-        o.layoutable !== false &&
+        (o.layoutable !== false || Boolean(o.customSetting) || SETUP_OBJECTS.has(o.name)) &&
         !SYSTEM_SUFFIXES.some((suffix) => o.name.endsWith(suffix))
     )
-    .map((o) => ({ name: o.name, label: o.label, labelPlural: o.labelPlural, custom: Boolean(o.custom) }))
+    .map((o) => ({
+      name: o.name,
+      label: o.label,
+      labelPlural: o.labelPlural,
+      custom: Boolean(o.custom),
+      ...(o.customSetting ? { customSetting: true } : {}),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

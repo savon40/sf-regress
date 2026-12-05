@@ -19,16 +19,26 @@ export type AnthropicModelOptions = {
   apiKey: string;
   model?: string;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  /**
+   * Running in a browser (the Chrome extension), with the person's own key. The SDK refuses
+   * browsers unless told; the key never leaves the person's machine except to Anthropic.
+   */
+  browser?: boolean;
+  /** Where the key comes from, for the "key rejected" message. */
+  keyHint?: string;
 };
+
+const DEFAULT_KEY_HINT = 'Check ANTHROPIC_API_KEY (in your environment or .env).';
 
 /** AuthorModel backed by the Anthropic Messages API, with structured (JSON) replies. */
 export function anthropicModel(options: AnthropicModelOptions): AuthorModel {
-  const client = new Anthropic({ apiKey: options.apiKey });
+  const client = new Anthropic({ apiKey: options.apiKey, dangerouslyAllowBrowser: Boolean(options.browser) });
+  const keyHint = options.keyHint ?? DEFAULT_KEY_HINT;
   const model = options.model ?? DEFAULT_MODEL;
   const effort = options.effort ?? 'medium';
   return {
     name: model,
-    startSession: (system) => new AnthropicSession(client, model, effort, system),
+    startSession: (system) => new AnthropicSession(client, model, effort, system, keyHint),
     async splitDraft(system, document): Promise<{ tests: DraftCase[]; usage: TokenUsage }> {
       const { parsed, usage } = await call(client, {
         model,
@@ -36,6 +46,7 @@ export function anthropicModel(options: AnthropicModelOptions): AuthorModel {
         system,
         messages: [{ role: 'user', content: document }],
         schema: draftTestsSchema,
+        keyHint,
       });
       return { tests: parsed.tests, usage };
     },
@@ -57,7 +68,8 @@ class AnthropicSession implements AuthorSession {
     private readonly client: Anthropic,
     private readonly model: string,
     private readonly effort: NonNullable<AnthropicModelOptions['effort']>,
-    private readonly system: string
+    private readonly system: string,
+    private readonly keyHint: string
   ) {}
 
   public async send(message: string): Promise<AuthorReply> {
@@ -68,6 +80,7 @@ class AnthropicSession implements AuthorSession {
       system: this.system,
       messages: this.messages,
       schema: authorReplySchema,
+      keyHint: this.keyHint,
     });
     this.totals.inputTokens += usage.inputTokens;
     this.totals.cacheReadTokens += usage.cacheReadTokens;
@@ -88,6 +101,7 @@ type CallOptions<T> = {
   system: string;
   messages: Anthropic.Beta.BetaMessageParam[];
   schema: z.ZodType<T>;
+  keyHint: string;
 };
 
 /** One structured-output request, with friendly errors. */
@@ -110,7 +124,7 @@ async function call<T>(
       fallbacks: 'default',
     });
   } catch (error) {
-    throw new AuthorApiError(describeApiError(error), { cause: error });
+    throw new AuthorApiError(describeApiError(error, options.keyHint), { cause: error });
   }
 
   const usage: TokenUsage = {
@@ -119,7 +133,7 @@ async function call<T>(
     outputTokens: response.usage.output_tokens,
   };
   if (response.stop_reason === 'refusal') {
-    throw new AuthorApiError('The model declined this request. Try rewording the test description.');
+    throw new AuthorApiError('The model declined this request. Try rewording the description.');
   }
   if (response.stop_reason === 'max_tokens') {
     throw new AuthorApiError('The model ran out of output space. Try splitting the input into smaller pieces.');
@@ -128,9 +142,9 @@ async function call<T>(
   return { parsed: response.parsed_output, usage, content: response.content };
 }
 
-function describeApiError(error: unknown): string {
+function describeApiError(error: unknown, keyHint: string): string {
   if (error instanceof Anthropic.AuthenticationError) {
-    return 'Anthropic rejected the API key. Check ANTHROPIC_API_KEY (in your environment or .env).';
+    return `Anthropic rejected the API key. ${keyHint}`;
   }
   if (error instanceof Anthropic.PermissionDeniedError) {
     return `Your Anthropic API key can't use this model: ${error.message}`;

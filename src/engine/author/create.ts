@@ -23,6 +23,12 @@ export type AuthorOptions = {
   request: string;
   /** Test name to use (otherwise the AI picks one). */
   name?: string;
+  /** Write a test or a task. Without it, the AI writes a test. */
+  kind?: 'test' | 'task';
+  /** An existing script that `request` asks to change. */
+  existing?: string;
+  /** The team's own notes about their org and conventions (FORCECLAW.md in the scripts repo). */
+  teamNotes?: string;
   model: AuthorModel;
   metadata: MetadataSource;
   /**
@@ -32,6 +38,16 @@ export type AuthorOptions = {
   ask?: (questions: string[]) => Promise<string[]>;
   /** Verification run against the org. Omit to skip verification. */
   verify?: { client: OrgClient; options?: RunOptions };
+  /**
+   * Asked before each verification run of a task, because a task's changes are kept.
+   * Resolve false to skip the run (the draft is then returned unverified, as "created").
+   */
+  confirmRun?: (test: TestDefinition) => Promise<boolean>;
+  /**
+   * Shown each finished draft (created, unverified or org_mismatch). Resolve with the changes the
+   * person wants to continue the conversation, or undefined to finish with this result.
+   */
+  review?: (result: AuthorResult) => Promise<string | undefined>;
   /** Progress messages for a spinner. */
   onProgress?: (message: string) => void;
   /** Limits, overridable for tests. */
@@ -66,15 +82,18 @@ export async function authorTest(options: AuthorOptions): Promise<AuthorResult> 
   const progress = options.onProgress ?? ((): void => {});
   progress('Reading org metadata');
   const objects = await listObjects(options.metadata);
-  const mentioned = findMentionedObjects(options.request, objects);
+  const mentioned = findMentionedObjects(`${options.request}\n${options.existing ?? ''}`, objects);
   const context = await loadOrgContext(options.metadata, mentioned);
 
   const author = new Author(options, objects, new Set(mentioned), progress);
-  progress(`Drafting the test with ${options.model.name}`);
+  progress(`Drafting with ${options.model.name}`);
   let reply = await author.session.send(
     firstMessage({
       request: options.request,
       name: options.name,
+      kind: options.kind,
+      existing: options.existing,
+      teamNotes: options.teamNotes,
       objectList: objects.filter((o) => !mentioned.includes(o.name)),
       orgContext: formatOrgContext(context),
     })
@@ -131,6 +150,16 @@ class Author {
     };
   }
 
+  /** A finished draft: let the person review it and ask for changes, if they can. */
+  private async finish(status: AuthorStatus, extra: Partial<AuthorResult>): Promise<Step> {
+    const done = this.result(status, extra);
+    const change = await this.options.review?.(done.done);
+    if (!change?.trim()) return done;
+    this.fixes = 0;
+    this.progress('Updating the script');
+    return this.send(`Please change the script: ${change.trim()}\n\nReply with the full updated script.`);
+  }
+
   private async send(message: string): Promise<Step> {
     return { next: await this.session.send(message) };
   }
@@ -173,20 +202,34 @@ class Author {
     const { yaml, notes } = reply;
     const parsed = tryParse(yaml);
     if ('error' in parsed) {
-      if (this.fixes >= this.maxFixes) return this.result('unverified', { yaml, notes: [...notes, parsed.error] });
+      if (this.fixes >= this.maxFixes) return this.finish('unverified', { yaml, notes: [...notes, parsed.error] });
       this.fixes++;
       this.progress('Fixing the test file format');
       return this.send(`The YAML is not a valid test:\n${parsed.error}\n\nReply with the full corrected test.`);
     }
     const { test } = parsed;
-    if (reply.kind === 'org_mismatch') return this.result('org_mismatch', { yaml, test, notes });
-    const { verify } = this.options;
-    if (!verify) return this.result('created', { yaml, test, notes });
+    const wantedKind = this.options.kind;
+    if (wantedKind && test.kind !== wantedKind && this.fixes < this.maxFixes) {
+      this.fixes++;
+      return this.send(
+        wantedKind === 'task'
+          ? 'This must be a task: start it with "kind: task". Reply with the full corrected script.'
+          : 'This must be a test, not a task: remove "kind: task". Reply with the full corrected script.'
+      );
+    }
+    if (reply.kind === 'org_mismatch') return this.finish('org_mismatch', { yaml, test, notes });
+    const { verify, confirmRun } = this.options;
+    if (!verify) return this.finish('created', { yaml, test, notes });
+    if (test.kind === 'task' && confirmRun && !(await confirmRun(test))) {
+      return this.finish('created', { yaml, test, notes });
+    }
 
-    this.progress('Running the test against the org to check it');
+    this.progress(
+      test.kind === 'task' ? 'Running the task on the org' : 'Running the test against the org to check it'
+    );
     const verification = (await runTests([test], verify.client, verify.options)).tests[0];
-    if (verification.status === 'passed') return this.result('created', { yaml, test, notes, verification });
-    if (this.fixes >= this.maxFixes) return this.result('unverified', { yaml, test, notes, verification });
+    if (verification.status === 'passed') return this.finish('created', { yaml, test, notes, verification });
+    if (this.fixes >= this.maxFixes) return this.finish('unverified', { yaml, test, notes, verification });
     this.fixes++;
     this.progress(`Fixing a failed step (attempt ${this.fixes} of ${this.maxFixes})`);
     return this.send(formatFailure(verification));

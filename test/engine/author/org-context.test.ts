@@ -265,6 +265,26 @@ describe('listObjects', () => {
     expect(objects.map((o) => o.name)).to.deep.equal(['Invoice__c', 'Opportunity']);
     expect(objects[0].custom).to.equal(true);
   });
+
+  it('keeps custom settings and setup objects that tasks use', async () => {
+    const objects = await listObjects(
+      source({
+        describeGlobal: async () => [
+          {
+            name: 'Record_Type_IDs__c',
+            label: 'Record Type IDs',
+            custom: true,
+            customSetting: true,
+            layoutable: false,
+          },
+          { name: 'RecordType', label: 'Record Type', queryable: true, layoutable: false },
+          { name: 'ApexClass', label: 'Apex Class', queryable: true, layoutable: false },
+        ],
+      })
+    );
+    expect(objects.map((o) => o.name)).to.deep.equal(['Record_Type_IDs__c', 'RecordType']);
+    expect(objects[0].customSetting).to.equal(true);
+  });
 });
 
 describe('findMentionedObjects', () => {

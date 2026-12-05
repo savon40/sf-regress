@@ -75,7 +75,16 @@ export class GitHubRepo {
     return response.text();
   }
 
-  /** Creates or updates one file in one commit. `sha` is required when the file exists. */
+  /** A file's text, or undefined if it doesn't exist. */
+  public async readOptional(path: string, branch: string): Promise<string | undefined> {
+    try {
+      return await this.readFile(path, branch);
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 404) return undefined;
+      throw error;
+    }
+  }
+
   /**
    * Creates or updates one file in one commit; returns the file's new sha. `sha` is the version
    * being replaced: GitHub refuses the write if the file changed since (someone else's edit).

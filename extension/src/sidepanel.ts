@@ -1,17 +1,24 @@
+import { describeStep } from '../../src/engine/describe.js';
 import { parseTest, TestFileError } from '../../src/engine/loader.js';
 import { isProduction, runTests, type RunEvent } from '../../src/engine/runner.js';
-import type { OrgClient, OrgInfo, StepDefinition, StepResult, TestDefinition } from '../../src/engine/types.js';
+import type { OrgClient, OrgInfo, StepResult, TestDefinition } from '../../src/engine/types.js';
+import { closeConversation, initCreate, openCreate } from './create.js';
+import { $, append, button, fileSlug, fillList, type Tone } from './dom.js';
 import { GitHubRepo, NEW_REPO_URL, newTokenUrl, parseRepo, type RepoInfo, type ScriptFile } from './github.js';
 import { addRun, clearHistory, downloadHistory, loadHistory, type LogLine } from './history.js';
 import { findSession, orgClient, type OrgSession } from './org.js';
-import { displayName, groupOf, GROUPS, STARTER_FILES, TEMPLATES } from './repo-setup.js';
+import {
+  displayName,
+  groupOf,
+  GROUPS,
+  STARTER_FILES,
+  TEAM_NOTES,
+  TEAM_NOTES_TEMPLATE,
+  TEMPLATES,
+} from './repo-setup.js';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings.js';
 import { tabSession } from './tab-transport.js';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
-const button = (id: string): HTMLButtonElement => $<HTMLButtonElement>(id);
-
-type Tone = 'ok' | 'err' | 'dim' | '';
 type Tab = 'tests' | 'deploy' | 'refresh' | 'history';
 
 const TAB_BLURBS: Record<Exclude<Tab, 'history'>, string> = {
@@ -23,10 +30,12 @@ const TAB_BLURBS: Record<Exclude<Tab, 'history'>, string> = {
 // Buttons disabled while something runs. (The production confirmation's buttons stay enabled.)
 const busyButtons = [
   'connect',
+  'ai-key-save',
   'check',
   'refresh',
   'new-script',
   'run-selected',
+  'ai-selected',
   'edit-selected',
   'delete-selected',
   'delete-yes',
@@ -45,11 +54,7 @@ let editing: { group: string; file?: ScriptFile } | undefined;
 let runLines: LogLine[] | undefined;
 
 function write(box: HTMLElement, message: string, tone: Tone = ''): void {
-  const line = document.createElement('div');
-  line.textContent = message;
-  if (tone) line.className = tone;
-  box.append(line);
-  line.scrollIntoView({ block: 'nearest' });
+  append(box, message, tone);
   if (box === $('log')) runLines?.push({ text: message, tone });
 }
 const log = (message: string, tone: Tone = ''): void => write($('log'), message, tone);
@@ -81,6 +86,10 @@ function showSetup(editingSettings: boolean): void {
   const token = $<HTMLInputElement>('token');
   token.value = '';
   token.placeholder = editingSettings && settings ? 'Saved - leave blank to keep it' : 'github_pat_...';
+  const aiKey = $<HTMLInputElement>('setup-anthropic-key');
+  aiKey.value = '';
+  aiKey.placeholder = settings?.anthropicKey ? 'Saved - leave blank to keep it' : 'sk-ant-... (optional)';
+  button('forget-anthropic-key').hidden = !settings?.anthropicKey;
   button('cancel-setup').hidden = !editingSettings;
   button('disconnect').hidden = !editingSettings;
 }
@@ -88,6 +97,7 @@ function showSetup(editingSettings: boolean): void {
 async function showMain(): Promise<void> {
   $('setup').hidden = true;
   $('main').hidden = false;
+  showAiSetup();
   await loadScripts();
 }
 
@@ -95,6 +105,29 @@ button('open-new-repo').addEventListener('click', () => void chrome.tabs.create(
 button('open-new-token').addEventListener('click', () => {
   void chrome.tabs.create({ url: newTokenUrl(parseRepo($<HTMLInputElement>('repo').value)?.owner) });
 });
+const ANTHROPIC_KEYS_URL = 'https://console.anthropic.com/settings/keys';
+for (const id of ['open-anthropic-keys-setup', 'open-anthropic-keys']) {
+  button(id).addEventListener('click', () => void chrome.tabs.create({ url: ANTHROPIC_KEYS_URL }));
+}
+
+/** The one-time AI setup card shows until a key is saved. */
+function showAiSetup(): void {
+  $('ai-setup').hidden = Boolean(settings?.anthropicKey);
+  $<HTMLInputElement>('ai-key').value = '';
+  $('ai-key-log').replaceChildren();
+}
+
+button('ai-key-save').addEventListener('click', () =>
+  guarded($('ai-key-log'), async () => {
+    const key = $<HTMLInputElement>('ai-key').value.trim();
+    if (!key) throw new Error('Paste the key first.');
+    if (!settings) throw new Error('Connect a repo first.');
+    settings = { ...settings, anthropicKey: key };
+    await saveSettings(settings);
+    showAiSetup();
+    log('Anthropic key saved. "+ New" now writes scripts from your description.', 'ok');
+  })
+);
 button('cancel-setup').addEventListener('click', () => void showMain());
 button('disconnect').addEventListener('click', () =>
   guarded($('setup-log'), async () => {
@@ -102,6 +135,16 @@ button('disconnect').addEventListener('click', () =>
     settings = undefined;
     showSetup(false);
     write($('setup-log'), 'Disconnected. The token was removed from this browser.', 'ok');
+  })
+);
+
+button('forget-anthropic-key').addEventListener('click', () =>
+  guarded($('setup-log'), async () => {
+    if (!settings) return;
+    settings = { repo: settings.repo, githubToken: settings.githubToken };
+    await saveSettings(settings);
+    showSetup(true);
+    write($('setup-log'), 'The Anthropic key was removed from this browser.', 'ok');
   })
 );
 
@@ -130,7 +173,8 @@ button('connect').addEventListener('click', () =>
         write(out, `  added ${file.path}`, 'dim');
       }
     }
-    settings = { repo: `${ref.owner}/${ref.name}`, githubToken: token };
+    const anthropicKey = $<HTMLInputElement>('setup-anthropic-key').value.trim() || settings?.anthropicKey;
+    settings = { repo: `${ref.owner}/${ref.name}`, githubToken: token, ...(anthropicKey ? { anthropicKey } : {}) };
     await saveSettings(settings);
     write(out, 'Connected.', 'ok');
     await showMain();
@@ -159,6 +203,7 @@ async function setTab(tab: Tab, selectPath?: string): Promise<void> {
     t.classList.toggle('active', t.dataset.tab === tab);
   }
   closeEditor();
+  closeConversation();
   $('history-view').hidden = tab !== 'history';
   $('list-view').hidden = tab === 'history';
   if (tab === 'history') return renderHistory();
@@ -213,10 +258,12 @@ async function selectScript(file: ScriptFile): Promise<void> {
       const kind =
         test.kind === 'task' ? 'Task - changes are kept.' : 'Test - records it creates are deleted after the run.';
       $('sel-desc').textContent = [test.description, kind].filter(Boolean).join('\n');
+      fillList($('sel-steps'), test.steps.map(describeStep));
       button('run-selected').hidden = false;
     } catch (error) {
       $('sel-title').textContent = displayName(file.path);
       $('sel-desc').textContent = describeParseError(error);
+      fillList($('sel-steps'), []);
       button('run-selected').hidden = true;
     }
   });
@@ -227,6 +274,7 @@ async function selectScript(file: ScriptFile): Promise<void> {
 function openEditor(group: string, file?: ScriptFile, text?: string): void {
   editing = { group, file };
   $('list-view').hidden = true;
+  $('create').hidden = true;
   $('editor').hidden = false;
   $('editor-log').replaceChildren();
   const folder = GROUPS.find((g) => g.key === group)?.folder ?? '';
@@ -243,20 +291,26 @@ function closeEditor(): void {
   if (activeTab !== 'history') $('list-view').hidden = false;
 }
 
-button('new-script').addEventListener('click', () => openEditor(activeTab));
+function showList(): void {
+  closeEditor();
+  closeConversation();
+  if (activeTab !== 'history') $('list-view').hidden = false;
+}
+
+function openConversation(group: string, existing?: { file: ScriptFile; text: string }): void {
+  closeEditor();
+  $('list-view').hidden = true;
+  openCreate(group, existing);
+}
+
+button('new-script').addEventListener('click', () => openConversation(activeTab));
+button('ai-selected').addEventListener('click', () => {
+  if (selected) openConversation(groupOf(selected.file.path).key, selected);
+});
 button('edit-selected').addEventListener('click', () => {
   if (selected) openEditor(groupOf(selected.file.path).key, selected.file, selected.text);
 });
 button('editor-cancel').addEventListener('click', () => closeEditor());
-
-function fileSlug(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/\.ya?ml$/, '')
-    .replace(/[^a-z0-9/]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
 
 button('editor-save').addEventListener('click', () =>
   guarded($('editor-log'), async () => {
@@ -361,13 +415,6 @@ function onEvent(event: RunEvent): void {
   }
 }
 
-/** One line per step for the production plan. */
-function planLine(step: StepDefinition): string {
-  if (step.name) return `${step.name} (${step.type})`;
-  const args = JSON.stringify(step.args);
-  return `${step.type} ${args.length > 90 ? `${args.slice(0, 87)}...` : args}`;
-}
-
 /** Shows the plan and waits for the user to type the org name. Resolves false on Cancel. */
 function confirmProduction(test: TestDefinition, org: OrgInfo): Promise<boolean> {
   const panel = $('prod-confirm');
@@ -376,14 +423,7 @@ function confirmProduction(test: TestDefinition, org: OrgInfo): Promise<boolean>
   const no = button('prod-no');
   $('prod-script').textContent = test.name;
   $('prod-org').textContent = org.name;
-  const plan = $('prod-plan');
-  plan.replaceChildren(
-    ...test.steps.map((step) => {
-      const item = document.createElement('li');
-      item.textContent = planLine(step);
-      return item;
-    })
-  );
+  fillList($('prod-plan'), test.steps.map(describeStep));
   typed.value = '';
   yes.disabled = true;
   panel.hidden = false;
@@ -491,6 +531,47 @@ async function renderHistory(): Promise<void> {
 
 button('history-download').addEventListener('click', () => void loadHistory().then(downloadHistory));
 button('history-clear').addEventListener('click', () => void clearHistory().then(renderHistory));
+
+// ---- Creating with AI ------------------------------------------------------------------------------
+
+initCreate({
+  connectOrg,
+  anthropicKey: () => settings?.anthropicKey,
+  async saveScript(path, text, sha) {
+    if (!repo || !repoInfo) throw new Error('No repo connected.');
+    await repo.writeFile(
+      path,
+      text,
+      `${sha ? 'Update' : 'Add'} ${path} (ForceClaw Steps)`,
+      repoInfo.defaultBranch,
+      sha
+    );
+    showList();
+    $('log').replaceChildren();
+    log(`Saved ${path} to ${settings?.repo ?? 'the repo'}.`, 'ok');
+    await loadScripts(path);
+  },
+  async teamNotes() {
+    if (!repo || !repoInfo) return undefined;
+    return repo.readOptional(TEAM_NOTES, repoInfo.defaultBranch);
+  },
+  async addTeamNotes() {
+    if (!repo || !repoInfo || !settings) throw new Error('No repo connected.');
+    await repo.writeFile(
+      TEAM_NOTES,
+      TEAM_NOTES_TEMPLATE,
+      `Add ${TEAM_NOTES} (ForceClaw Steps)`,
+      repoInfo.defaultBranch
+    );
+    void chrome.tabs.create({
+      url: `https://github.com/${settings.repo}/edit/${repoInfo.defaultBranch}/${TEAM_NOTES}`,
+    });
+  },
+  existingPaths: () => files.map((f) => f.path),
+  openEditor: (group, file, text) => openEditor(group, file, text),
+  close: () => showList(),
+  stepLine,
+});
 
 // ---- Start -----------------------------------------------------------------------------------------
 

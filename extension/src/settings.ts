@@ -5,13 +5,20 @@ export type Settings = {
   repo: string;
   /** Fine-grained GitHub token. Never logged or shown. */
   githubToken: string;
+  /** The person's own Anthropic API key, for creating scripts with AI. Never logged or shown. */
+  anthropicKey?: string;
 };
 
 const KEY = 'settings';
 
 export async function loadSettings(): Promise<Settings | undefined> {
   const stored = (await chrome.storage.local.get(KEY))[KEY] as Partial<Settings> | undefined;
-  return stored?.repo && stored.githubToken ? { repo: stored.repo, githubToken: stored.githubToken } : undefined;
+  if (!stored?.repo || !stored.githubToken) return undefined;
+  return {
+    repo: stored.repo,
+    githubToken: stored.githubToken,
+    ...(stored.anthropicKey ? { anthropicKey: stored.anthropicKey } : {}),
+  };
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {

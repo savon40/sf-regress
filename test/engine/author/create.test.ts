@@ -93,7 +93,7 @@ describe('authorTest', () => {
 
     expect(result.status).to.equal('created');
     expect(result.test?.name).to.equal('New account');
-    expect(model.system).to.include('sf-regress YAML format');
+    expect(model.system).to.include('(sf-regress) YAML format').and.include('kind: task');
     expect(model.sent[0]).to.include('Create an account and check it has a name');
     expect(model.sent[0]).to.include('## Account ("Account")');
     expect(model.sent[0], 'other objects are listed by name only').to.include('Invoice: Invoice__c');
@@ -185,6 +185,74 @@ describe('authorTest', () => {
     expect(result.status).to.equal('org_mismatch');
     expect(result.yaml).to.equal(FAILING_YAML);
     expect(result.notes).to.deep.equal(['Stage stayed Prospecting']);
+  });
+});
+
+const TASK_YAML = `kind: task
+name: Partner setting
+steps:
+  - setting.set: { setting: Record_Type_IDs__c, for: org, values: { Partner__c: abc } }
+`;
+
+describe('authorTest for tasks and changes', () => {
+  it('asks for a task and sends back a test written by mistake', async () => {
+    const model = scriptedModel([reply({ yaml: GOOD_YAML }), reply({ yaml: TASK_YAML })]);
+    const result = await authorTest(options(model, { kind: 'task' }));
+    expect(model.sent[0]).to.include('# Task to write (kind: task');
+    expect(model.sent[1]).to.include('This must be a task');
+    expect(result.status).to.equal('created');
+    expect(result.test?.kind).to.equal('task');
+  });
+
+  it("doesn't run a task on the org unless the person says so", async () => {
+    const org = new MockOrg();
+    const model = scriptedModel([reply({ yaml: TASK_YAML })]);
+    let asked = 0;
+    const result = await authorTest(
+      options(model, {
+        kind: 'task',
+        verify: { client: org },
+        confirmRun: async () => {
+          asked++;
+          return false;
+        },
+      })
+    );
+    expect(asked).to.equal(1);
+    expect(result.status).to.equal('created');
+    expect(result.verification).to.equal(undefined);
+    expect(org.calls).to.have.length(0);
+  });
+
+  it('keeps going while the person asks for changes', async () => {
+    const changed = GOOD_YAML.replace('New account', 'New account, renamed');
+    const model = scriptedModel([reply({ yaml: GOOD_YAML }), reply({ yaml: changed })]);
+    const reviewed: string[] = [];
+    const result = await authorTest(
+      options(model, {
+        review: async (draft) => {
+          reviewed.push(draft.test?.name ?? '');
+          return reviewed.length === 1 ? 'Rename it' : undefined;
+        },
+      })
+    );
+    expect(reviewed).to.deep.equal(['New account', 'New account, renamed']);
+    expect(model.sent[1]).to.include('Please change the script: Rename it');
+    expect(result.test?.name).to.equal('New account, renamed');
+  });
+
+  it("sends the team's notes", async () => {
+    const model = scriptedModel([reply({ yaml: GOOD_YAML })]);
+    await authorTest(options(model, { teamNotes: 'Integration user: int@acme.com' }));
+    expect(model.sent[0]).to.include('# Team notes (FORCECLAW.md)\nIntegration user: int@acme.com');
+    expect(model.system).to.include('# About ForceClaw Steps');
+  });
+
+  it('sends an existing script with the change to make', async () => {
+    const model = scriptedModel([reply({ yaml: GOOD_YAML })]);
+    await authorTest(options(model, { existing: GOOD_YAML, request: 'Also check the Invoice' }));
+    expect(model.sent[0]).to.include('# Existing script').and.include('# Change to make\nAlso check the Invoice');
+    expect(model.sent[0], 'objects named in the existing script get metadata').to.include('## Account');
   });
 });
 

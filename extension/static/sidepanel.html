@@ -206,6 +206,9 @@
       }
       #editor-text {
         height: 340px;
+        white-space: pre;
+        overflow-wrap: normal;
+        overflow-x: auto;
       }
       #editor label,
       .confirm label {
@@ -235,6 +238,57 @@
         font: 12px/1.4 ui-monospace, monospace;
         white-space: pre-wrap;
         word-break: break-word;
+      }
+      #chat > div {
+        margin-top: 8px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      #chat .you {
+        margin-left: 24px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: #eef4ff;
+      }
+      #chat .ai {
+        font-weight: 600;
+      }
+      #chat .run,
+      #chat .dim {
+        margin-top: 2px;
+        font: 12px/1.4 ui-monospace, monospace;
+      }
+      #chat-input {
+        height: 110px;
+        font: inherit;
+      }
+      #questions label,
+      #create label {
+        display: block;
+        margin-top: 8px;
+        font-weight: 600;
+      }
+      .card {
+        margin-top: 10px;
+        padding: 10px;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+      }
+      .card .title {
+        font-weight: 600;
+      }
+      ol.plain {
+        padding-left: 20px;
+        margin: 6px 0;
+      }
+      ol.plain li,
+      ul.notes li {
+        margin-bottom: 4px;
+      }
+      ul.notes {
+        padding-left: 18px;
+        margin: 4px 0;
+        color: #8a5300;
       }
       .ok {
         color: #2e844a;
@@ -268,6 +322,13 @@
           <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" />
         </li>
         <li>
+          <strong>Optional: an Anthropic API key</strong>, to create scripts by describing them. It is sent only to
+          Anthropic and kept in this browser.
+          <button id="open-anthropic-keys-setup" class="secondary">Open Anthropic: API keys</button>
+          <input id="setup-anthropic-key" type="password" placeholder="sk-ant-... (optional)" autocomplete="off" />
+          <button id="forget-anthropic-key" class="link" hidden>Remove the saved key</button>
+        </li>
+        <li>
           <strong>Connect.</strong> If the repo is empty, the extension adds the folders, a README and an example test.
           <button id="connect">Connect</button>
           <button id="cancel-setup" class="secondary" hidden>Cancel</button>
@@ -288,6 +349,18 @@
         <button id="settings" class="link">Settings</button>
       </div>
 
+      <div id="ai-setup" class="card" hidden>
+        <strong>Turn on creating scripts with AI</strong> (one time)
+        <p class="muted">
+          "+ New" writes scripts from your description using your own Anthropic API key. The key is sent only to
+          Anthropic and kept in this browser. Change or remove it later in Settings.
+        </p>
+        <button id="open-anthropic-keys" class="secondary">Open Anthropic: API keys</button>
+        <input id="ai-key" type="password" placeholder="sk-ant-..." autocomplete="off" />
+        <button id="ai-key-save">Save the key</button>
+        <div id="ai-key-log"></div>
+      </div>
+
       <nav class="tabs" id="tabs">
         <button class="tab" data-tab="tests">Regression</button>
         <button class="tab" data-tab="deploy">Deployment</button>
@@ -304,9 +377,11 @@
           <div class="title" id="sel-title"></div>
           <div class="muted" id="sel-path"></div>
           <p id="sel-desc"></p>
+          <ol class="plain" id="sel-steps"></ol>
           <button id="run-selected">Run on this org</button>
           <div class="row">
-            <button id="edit-selected" class="secondary">Edit</button>
+            <button id="ai-selected" class="secondary">Change it</button>
+            <button id="edit-selected" class="secondary">Edit YAML</button>
             <button id="delete-selected" class="secondary danger">Delete</button>
           </div>
           <div id="delete-confirm" class="confirm" hidden>
@@ -326,6 +401,53 @@
         </div>
       </div>
 
+      <div id="create" hidden>
+        <h2 id="create-title"></h2>
+        <p class="muted" id="create-hint"></p>
+        <div id="chat"></div>
+
+        <div id="questions" class="card" hidden>
+          <div id="question-list"></div>
+          <button id="answers-send">Send answers</button>
+        </div>
+
+        <div id="run-ask" class="confirm" hidden>
+          <p>Run this task on <strong id="run-ask-org"></strong> now to check it works? A task's changes are kept.</p>
+          <ol class="plain" id="run-ask-plan"></ol>
+          <div class="row">
+            <button id="run-ask-yes">Run it now</button>
+            <button id="run-ask-no" class="secondary">Not now</button>
+          </div>
+        </div>
+
+        <div id="draft" class="card" hidden>
+          <div class="title" id="draft-name"></div>
+          <p class="muted" id="draft-desc"></p>
+          <ol class="plain" id="draft-steps"></ol>
+          <div id="draft-notes-head"><strong>Please check:</strong></div>
+          <ul class="notes" id="draft-notes"></ul>
+          <p id="draft-status"></p>
+          <details>
+            <summary>Show the YAML</summary>
+            <pre id="draft-yaml"></pre>
+          </details>
+          <div id="draft-file-row">
+            <label for="draft-file">File name</label>
+            <input id="draft-file" type="text" autocomplete="off" />
+            <p class="muted" id="draft-folder"></p>
+          </div>
+          <button id="draft-save">Save to the repo</button>
+          <button id="draft-edit" class="secondary">Edit the YAML myself</button>
+        </div>
+
+        <textarea id="chat-input" spellcheck="true"></textarea>
+        <button id="chat-send">Write it</button>
+        <div class="row">
+          <button id="create-yaml" class="secondary">Write YAML instead</button>
+          <button id="create-close" class="secondary">Close</button>
+        </div>
+      </div>
+
       <div id="editor" hidden>
         <h2 id="editor-title"></h2>
         <div id="editor-name-row">
@@ -333,7 +455,7 @@
           <input id="editor-name" type="text" placeholder="e.g. imdrf-record-type-ids" autocomplete="off" />
           <p class="muted" id="editor-folder"></p>
         </div>
-        <textarea id="editor-text" spellcheck="false"></textarea>
+        <textarea id="editor-text" spellcheck="false" wrap="off"></textarea>
         <button id="editor-save">Save to the repo</button>
         <div class="row">
           <button id="editor-try" class="secondary">Run without saving</button>

@@ -6,6 +6,7 @@
  * cookie on the org's My Domain (*.my.salesforce.com) - the approach Salesforce Inspector uses.
  * The session id is never logged or shown.
  */
+import type { GlobalObject, MetadataSource, RawDescribe, RawLayouts } from '../../src/engine/author/org-context.js';
 import type { FieldInfo, OrgClient, OrgInfo, QueryResult, SfRecord } from '../../src/engine/types.js';
 
 const API_VERSION = 'v62.0';
@@ -179,4 +180,15 @@ export function orgClient(session: OrgSession): OrgClient {
     },
   };
   return client;
+}
+
+/** Org metadata for AI authoring (objects, fields, layouts), read with the tab's session. */
+export function metadataSource(session: OrgSession, client: OrgClient): MetadataSource {
+  const sobject = (name: string): string => `/sobjects/${encodeURIComponent(name)}`;
+  return {
+    describeGlobal: async () => (await rest<{ sobjects: GlobalObject[] }>(session, 'GET', '/sobjects')).sobjects,
+    describeObject: (name) => rest<RawDescribe>(session, 'GET', `${sobject(name)}/describe`),
+    describeLayouts: (name) => rest<RawLayouts>(session, 'GET', `${sobject(name)}/describe/layouts`),
+    query: (soql) => client.query(soql),
+  };
 }
