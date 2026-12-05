@@ -1,4 +1,3 @@
-/* eslint-disable camelcase */ // Salesforce field names in test data
 import { expect } from 'chai';
 import { describeStep } from '../../src/engine/describe.js';
 import { parseTest } from '../../src/engine/loader.js';
