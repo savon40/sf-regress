@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@oclif/plugin-command-snapshot": "^6.0.6",
-    "@salesforce/cli-plugins-testkit": "^5.3.75",
+    "@salesforce/cli-plugins-testkit": "^5.3.96",
     "@salesforce/dev-scripts": "^15",
     "@types/chrome": "^0.3.9",
     "esbuild": "^0.28.2",
