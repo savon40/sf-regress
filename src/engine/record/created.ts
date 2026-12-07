@@ -10,14 +10,23 @@ const CLOCK_SKEW_MS = 30_000;
  * dialog they clicked in.
  */
 export function candidateObjects(recording: Recording, labelToName: Record<string, string> = {}): string[] {
-  const objects = new Set<string>();
   const urls = [...recording.navigations.map((n) => n.url), ...recording.actions.map((a) => a.url ?? '')];
+  return objectsFrom(
+    urls,
+    recording.events.map((e) => e.dialog ?? ''),
+    labelToName
+  );
+}
+
+/** Objects from page URLs (/lightning/o/Account/...) and "New <Object>" dialog titles. */
+export function objectsFrom(urls: string[], dialogs: string[], labelToName: Record<string, string> = {}): string[] {
+  const objects = new Set<string>();
   for (const url of urls) {
     const match = /\/lightning\/[or]\/(\w+)\//.exec(url);
     if (match) objects.add(match[1]);
   }
-  for (const event of recording.events) {
-    const label = /^New\s+(.+)$/i.exec(event.dialog ?? '')?.[1]?.trim();
+  for (const dialog of dialogs) {
+    const label = /^New\s+(.+)$/i.exec(dialog)?.[1]?.trim();
     if (!label) continue;
     const name = labelToName[label.toLowerCase()] ?? (/^\w+$/.test(label) ? label : undefined);
     if (name) objects.add(name);

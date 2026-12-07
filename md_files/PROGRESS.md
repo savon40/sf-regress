@@ -11,7 +11,7 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 | E2 - Browser-safe engine, driver interfaces         | Done        | `c1c0ac9` |
 | E3 - Run from extension, GitHub repo, `kind: task`  | Done        | `47abd03` |
 | E4 - Create from a description in the extension     | In progress |           |
-| E5 - Record in the extension                        | Not started |           |
+| E5 - Record in the extension                        | In progress |           |
 
 CLI milestones:
 
@@ -25,10 +25,20 @@ CLI milestones:
 
 ## Next session - pick up here
 
+0. E5 live check (see the E5 section)
 1. E4 live check (reload the extension - the manifest changed): save an Anthropic key, "+ New" in each tab, describe a task (e.g. a custom setting value from a record type id), answer the AI's questions, run it when asked, ask for a change, save; "Change it" on an existing script
 2. E3 leftovers: a real `setting.set` task run twice on `regress-dev` ("created/updated" then "unchanged")
 
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
+
+## E5 - record in the extension (in progress)
+
+- [x] In-page recorder: a `record` op of the in-page driver (`src/engine/page-script/page.ts`), so recorded targets use the driver's own naming (field labels, button names, `in:` dialogs); each target is checked to find the clicked element again, otherwise flagged "review". Captures clicks, typed values (when the field is left), native picklists, Enter, and checks ("Add a check", then click a field value or text - the click doesn't reach the page). Events go to the side panel with `chrome.runtime.sendMessage`
+- [x] Converter `src/engine/record/from-page.ts`: focus clicks dropped, last typed value wins, picklist (click field + option) and lookup (type + pick) become `browser.select`; then the CLI recorder's post-processing (params with `$run.id`, App Launcher shortcut, created records -> `captureRecord` / `api.track`). Tasks: no `$run.id`, no cleanup tracking, a note for each record created
+- [x] Side panel "● Record" per tab: live plain-English steps, Add a check, Undo last step, Stop; then name it and "Save as recorded" or "Tidy it up with AI" (opens the E4 conversation with the recording, pages visited and records created - for tasks it asks for API steps instead of the clicks). Re-injected after page loads and into Setup iframes (`webNavigation.onCompleted`). Refused in production (`extension/src/record.ts`)
+- [x] Tests: converter unit tests; record -> convert -> replay round trip in a real browser page with the in-page driver (field, picklist, checkbox, button, check, dialog, ambiguous button flagged)
+- [ ] Live check: record a regression test on a Lightning record page (New Account, picklist, lookup, Save, check a field), save and run it; record a Setup task (custom setting value in the classic iframe), tidy it up with AI
+- Known gaps: Lightning picklist/lookup recording only unit-tested; drag-and-drop, file uploads and rich text aren't recorded; a closed side panel ends the recording
 
 ## E4 - create from a description (in progress)
 

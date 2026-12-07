@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ForceClaw Steps - repeatable Salesforce steps, in a Chrome extension</title>
+    <meta
+      name="description"
+      content="ForceClaw Steps is a Chrome extension for Salesforce admins: save regression tests, deployment tasks and sandbox refresh tasks once, then run them on any org in a click."
+    />
+    <meta property="og:title" content="ForceClaw Steps" />
+    <meta
+      property="og:description"
+      content="Save your Salesforce regression tests, deployment steps and sandbox refresh steps once. Run them on any org in a click."
+    />
+    <meta property="og:url" content="https://forceclaw.ai/steps" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --text: #1f2328;
+        --muted: #59636e;
+        --bg: #ffffff;
+        --soft: #f6f8fa;
+        --line: #d1d9e0;
+        --accent: #2f6fd0;
+        --accent-text: #ffffff;
+        --ok: #1a7f37;
+        --panel: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e6edf3;
+          --muted: #9198a1;
+          --bg: #0d1117;
+          --soft: #151b23;
+          --line: #3d444d;
+          --accent: #4493f8;
+          --accent-text: #0d1117;
+          --ok: #3fb950;
+          --panel: #0d1117;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 17px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      }
+      a {
+        color: var(--accent);
+      }
+      .wrap {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+      header.top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 20px 0;
+      }
+      header.top a.brand {
+        color: var(--text);
+        font-weight: 700;
+        text-decoration: none;
+      }
+      header.top nav a {
+        margin-left: 20px;
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.95rem;
+      }
+
+      /* Hero */
+      .hero {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 48px;
+        align-items: center;
+        padding: 48px 0 72px;
+      }
+      .hero h1 {
+        font-size: clamp(2rem, 4.5vw, 3rem);
+        line-height: 1.15;
+        margin: 0 0 16px;
+        letter-spacing: -0.02em;
+      }
+      .hero p.lead {
+        font-size: 1.2rem;
+        color: var(--muted);
+        margin: 0 0 28px;
+      }
+      .cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .button {
+        display: inline-block;
+        padding: 12px 22px;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--accent-text);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .button[aria-disabled='true'] {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .button.secondary {
+        background: transparent;
+        color: var(--accent);
+        border: 1px solid var(--line);
+      }
+      .note {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      /* A drawing of the side panel */
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+        padding: 18px 18px 14px;
+        font-size: 0.88rem;
+      }
+      .panel .org {
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      .panel .tabs {
+        display: flex;
+        gap: 14px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 12px;
+        color: var(--muted);
+      }
+      .panel .tabs span {
+        padding-bottom: 6px;
+      }
+      .panel .tabs span.on {
+        color: var(--accent);
+        border-bottom: 2px solid var(--accent);
+        font-weight: 600;
+      }
+      .panel .title {
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      .panel ol {
+        margin: 0 0 10px;
+        padding-left: 20px;
+      }
+      .panel li {
+        margin: 3px 0;
+      }
+      .panel .result {
+        color: var(--ok);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.8rem;
+      }
+
+      section {
+        padding: 64px 0;
+        border-top: 1px solid var(--line);
+      }
+      section h2 {
+        font-size: 1.8rem;
+        line-height: 1.25;
+        margin: 0 0 8px;
+        letter-spacing: -0.01em;
+      }
+      section p.sub {
+        color: var(--muted);
+        margin: 0 0 32px;
+        max-width: 640px;
+      }
+      .grid3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+      }
+      .card {
+        background: var(--soft);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 22px;
+      }
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 1.1rem;
+      }
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.97rem;
+      }
+      .card .eg {
+        margin-top: 12px;
+        font-size: 0.9rem;
+        color: var(--text);
+      }
+      ol.how {
+        list-style: none;
+        counter-reset: how;
+        padding: 0;
+        margin: 0;
+        display: grid;
+        gap: 20px;
+      }
+      ol.how li {
+        counter-increment: how;
+        display: grid;
+        grid-template-columns: 44px 1fr;
+        gap: 16px;
+      }
+      ol.how li::before {
+        content: counter(how);
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: var(--accent);
+        color: var(--accent-text);
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      ol.how h3 {
+        margin: 4px 0 4px;
+        font-size: 1.1rem;
+      }
+      ol.how p {
+        margin: 0;
+        color: var(--muted);
+      }
+      ul.checks {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px 32px;
+      }
+      ul.checks li {
+        padding-left: 28px;
+        position: relative;
+      }
+      ul.checks li::before {
+        content: '✓';
+        position: absolute;
+        left: 0;
+        color: var(--ok);
+        font-weight: 700;
+      }
+      ul.checks strong {
+        display: block;
+      }
+      ul.checks span {
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+      details {
+        border-bottom: 1px solid var(--line);
+        padding: 14px 0;
+      }
+      details summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      details p {
+        color: var(--muted);
+        margin: 10px 0 0;
+      }
+      .final {
+        text-align: center;
+      }
+      .final .cta {
+        justify-content: center;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 28px 0 48px;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      footer a {
+        color: var(--muted);
+      }
+      @media (max-width: 820px) {
+        .hero,
+        .grid3,
+        ul.checks {
+          grid-template-columns: 1fr;
+        }
+        .hero {
+          gap: 32px;
+          padding-top: 24px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <a class="brand" href="/">ForceClaw</a>
+        <nav>
+          <a href="#how">How it works</a>
+          <a href="#faq">FAQ</a>
+          <a href="/privacy">Privacy</a>
+        </nav>
+      </header>
+
+      <div class="hero">
+        <div>
+          <h1>Do it once in Salesforce. Run it on every org.</h1>
+          <p class="lead">
+            ForceClaw Steps is a Chrome extension for Salesforce admins. Save your regression tests, deployment steps
+            and sandbox refresh steps once, then run them on any org in a click, from a panel next to the page you're
+            on.
+          </p>
+          <div class="cta">
+            <!-- When the extension is published: set href to the Chrome Web Store link, remove aria-disabled and change the text to "Add to Chrome". -->
+            <a class="button" id="get-it" aria-disabled="true">Coming soon to the Chrome Web Store</a>
+            <a class="button secondary" href="#how">See how it works</a>
+          </div>
+          <p class="note">Free. Works with any Salesforce org you can log into.</p>
+        </div>
+
+        <div class="panel" aria-label="The ForceClaw Steps side panel, running a deployment task">
+          <div class="org">Acme QA (sandbox) · admin@acme.com.qa</div>
+          <div class="tabs">
+            <span>Regression</span><span class="on">Deployment</span><span>Refresh</span><span>History</span>
+          </div>
+          <div class="title">Partner record type id setting</div>
+          <ol>
+            <li>Find the Partner record type on Account</li>
+            <li>Set Record Type IDs (org default): Partner_RT__c = the Partner record type id</li>
+            <li>Give integration@acme.com.qa the Integration User permission set</li>
+          </ol>
+          <div class="result">✓ 3 steps passed on Acme QA in 2.1s</div>
+        </div>
+      </div>
+    </div>
+
+    <section>
+      <div class="wrap">
+        <h2>The steps you repeat, saved</h2>
+        <p class="sub">
+          Every Salesforce team has steps someone does by hand, again and again, and a doc that's never quite up to
+          date. ForceClaw Steps turns them into scripts you can run.
+        </p>
+        <div class="grid3">
+          <div class="card">
+            <h3>Regression tests</h3>
+            <p>Check that the things your users rely on still work after every release, change or package upgrade.</p>
+            <p class="eg">
+              "Create a Prospect account, close an opportunity over $50,000 and check it goes to Finance for approval."
+            </p>
+          </div>
+          <div class="card">
+            <h3>Deployment tasks</h3>
+            <p>
+              The manual pre- and post-deployment steps a change set or pipeline can't do. Run the same steps in QA, UAT
+              and production.
+            </p>
+            <p class="eg">
+              "Put the Partner record type id in the custom setting, and give the integration user the new permission
+              set."
+            </p>
+          </div>
+          <div class="card">
+            <h3>Sandbox refresh tasks</h3>
+            <p>Everything that has to happen after a refresh: endpoints, integration users, settings, test data.</p>
+            <p class="eg">"Point the integration settings at the test endpoint and reactivate the QA users."</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how">
+      <div class="wrap">
+        <h2>How it works</h2>
+        <p class="sub">No code to write. You show it or tell it the steps, and check them in plain English.</p>
+        <ol class="how">
+          <li>
+            <div>
+              <h3>Connect a GitHub repository</h3>
+              <p>
+                Your scripts are saved in a private repository you own, so your team shares them and every change is
+                tracked. The extension walks you through creating one.
+              </p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Add your Anthropic API key</h3>
+              <p>
+                Paste it once and the extension remembers it in your browser. It's what the AI uses to write scripts
+                with you, billed to your own Anthropic account. Get one at
+                <a href="https://console.anthropic.com/settings/keys">console.anthropic.com</a>.
+              </p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Record it, or describe it</h3>
+              <p>
+                Press Record and do the steps in Salesforce, or describe them in plain English (or paste them from your
+                deployment doc) and AI writes the script. It looks at your org's objects and fields, and asks when
+                something isn't clear.
+              </p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Check the steps</h3>
+              <p>
+                Every script reads as plain-English steps. Tests are tried on your sandbox before you save them; ask for
+                changes until it's right.
+              </p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Run it on any org</h3>
+              <p>
+                Open the org, pick the script, press Run. Steps that change settings are safe to run again: a second run
+                finds everything already done. Every run is kept in the History tab.
+              </p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Built to be safe on real orgs</h2>
+        <p class="sub">It runs as you, on the org you're logged into, and nothing else.</p>
+        <ul class="checks">
+          <li>
+            <strong>Production is run-only</strong>
+            <span
+              >Recording and AI writing happen in sandboxes. In production you see every step and type the org's name
+              before a task runs.</span
+            >
+          </li>
+          <li>
+            <strong>Tests clean up after themselves</strong>
+            <span>Records a test creates are deleted when it finishes, even when it fails.</span>
+          </li>
+          <li>
+            <strong>Your scripts stay yours</strong>
+            <span>They live in your GitHub repository. There is no ForceClaw server and no copy anywhere else.</span>
+          </li>
+          <li>
+            <strong>Your login, your permissions</strong>
+            <span
+              >It uses your existing Salesforce session, so it can only do what you can do. No passwords stored.</span
+            >
+          </li>
+          <li>
+            <strong>AI only while writing</strong>
+            <span
+              >Runs never use AI, so they're fast, repeatable and free. The AI features use your own Anthropic
+              key.</span
+            >
+          </li>
+          <li>
+            <strong>Works where you work</strong>
+            <span
+              >Lightning, console apps and classic Setup pages, alongside the other extensions you already use.</span
+            >
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>Questions</h2>
+        <details>
+          <summary>Who is it for?</summary>
+          <p>
+            Salesforce admins and release managers, and the consultants who look after several orgs. If you have a
+            deployment checklist or a test plan in a document, it's for you.
+          </p>
+        </details>
+        <details>
+          <summary>Do I need to know how to code?</summary>
+          <p>
+            No. You record the steps or describe them, and review them as plain-English steps. Scripts are saved as
+            readable text files, so a developer can edit one directly if they want to.
+          </p>
+        </details>
+        <details>
+          <summary>What do I need to get started?</summary>
+          <p>
+            Chrome, a Salesforce login, and a free GitHub account for the scripts repository. The AI features also need
+            an Anthropic API key; recording and running don't.
+          </p>
+        </details>
+        <details>
+          <summary>Can it run in production?</summary>
+          <p>
+            Yes, for deployment tasks: you see the plan and confirm by typing the org's name. Regression tests don't run
+            in production unless a test is explicitly allowed to. Recording and writing scripts with AI only happen in
+            sandboxes.
+          </p>
+        </details>
+        <details>
+          <summary>What does it send where?</summary>
+          <p>
+            Your Salesforce session only goes to your org, your GitHub token only to GitHub, and, when you use the AI
+            features, your description and the relevant object and field names go to Anthropic with your own key.
+            There's no ForceClaw server. The <a href="/privacy">privacy policy</a> has the details.
+          </p>
+        </details>
+        <details>
+          <summary>What does it cost?</summary>
+          <p>
+            The extension is free. If you use the AI features, Anthropic bills your own account for them, usually a few
+            cents per script written.
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <section class="final">
+      <div class="wrap">
+        <h2>Stop redoing the same steps by hand</h2>
+        <p class="sub" style="margin-left: auto; margin-right: auto">
+          Write the deployment checklist once. Run it in every environment.
+        </p>
+        <div class="cta">
+          <!-- Same link as the button at the top. -->
+          <a class="button" id="get-it-bottom" aria-disabled="true">Coming soon to the Chrome Web Store</a>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div class="wrap">
+        © 2026 ForceClaw · <a href="/privacy">Privacy policy</a> · <a href="mailto:privacy@forceclaw.ai">Contact</a>
+        <br />
+        ForceClaw Steps is not affiliated with or endorsed by Salesforce, Inc. Salesforce is a trademark of Salesforce,
+        Inc.
+      </div>
+    </footer>
+  </body>
+</html>

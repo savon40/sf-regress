@@ -24,11 +24,38 @@ export type PageOp =
   | { op: 'read'; target: Target }
   | { op: 'tabs' }
   /** Key events on the focused element. Only acts in the frame that has focus, unless `force`. */
-  | { op: 'press'; key: string; force: boolean };
+  | { op: 'press'; key: string; force: boolean }
+  /**
+   * Recording (the extension's "Record"): start/stop listening to the person's clicks and typing,
+   * check = the next click adds a check instead of clicking, take = buffered events (when there
+   * is no extension messaging, e.g. in tests).
+   */
+  | { op: 'record'; action: 'start' | 'stop' | 'check' | 'endCheck' | 'take' };
+
+/**
+ * Something the person did while recording, already described as a target the driver will find
+ * again. Sent to the extension as `{ forceClawRecord: RecordEvent }`.
+ */
+export type RecordEvent = {
+  t: number;
+  url: string;
+  /** fill: the final text typed into a field; select: a native picklist choice; check: a check the person added. */
+  kind: 'click' | 'fill' | 'select' | 'press' | 'check';
+  target: Target | null;
+  /** The element's ARIA role (combobox, option, textbox, ...). */
+  role: string;
+  value?: string;
+  /** For checks: check the field's value, or that the element is shown. */
+  check?: 'value' | 'visible';
+  /** The target finds a different element first, so replay may click the wrong thing. */
+  unsure?: boolean;
+  /** A password field: its value is never read or recorded. */
+  secret?: boolean;
+};
 
 export type ElementInfo = { tag: string; ariaControls: string | null; ariaExpanded: string | null };
 
-export type PageResult = number | boolean | string[] | ElementInfo | null;
+export type PageResult = number | boolean | string[] | ElementInfo | RecordEvent[] | null;
 
 // One function on purpose: it is serialised into the page, so all its helpers must live inside it.
 // eslint-disable-next-line complexity
@@ -36,18 +63,31 @@ export function pageRun(request: PageOp): PageResult {
   // ---- DOM walking --------------------------------------------------------------------------
 
   /** Every element in document order, including inside shadow roots. */
-  const elements: Element[] = [];
-  const seen = new Set<Element>();
-  const walk = (root: Document | ShadowRoot): void => {
-    for (const el of Array.from(root.querySelectorAll('*'))) {
-      if (seen.has(el)) continue;
-      seen.add(el);
-      elements.push(el);
-      if (el.shadowRoot) walk(el.shadowRoot);
+  let elements: Element[] = [];
+  let order = new Map<Element, number>();
+  /** <label for=...> elements by the id they point at. */
+  const labelsFor = new Map<string, Element[]>();
+  /** (Re)reads the page. Done once per call; the recorder does it again for each event. */
+  const refresh = (): void => {
+    elements = [];
+    const seen = new Set<Element>();
+    const walk = (root: Document | ShadowRoot): void => {
+      for (const el of Array.from(root.querySelectorAll('*'))) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        elements.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    order = new Map(elements.map((el, i) => [el, i]));
+    labelsFor.clear();
+    for (const el of elements) {
+      const forId = el.tagName === 'LABEL' ? el.getAttribute('for') : null;
+      if (forId) labelsFor.set(forId, [...(labelsFor.get(forId) ?? []), el]);
     }
   };
-  walk(document);
-  const order = new Map(elements.map((el, i) => [el, i]));
+  refresh();
 
   /** Parent across shadow boundaries. */
   const parentOf = (node: Node): Node | null =>
@@ -63,13 +103,6 @@ export function pageRun(request: PageOp): PageResult {
     const all = elements.filter((el) => el.id === id);
     return all.find((el) => near?.getRootNode() === el.getRootNode()) ?? all.find((el) => visible(el)) ?? all[0];
   };
-  /** <label for=...> elements by the id they point at. */
-  const labelsFor = new Map<string, Element[]>();
-  for (const el of elements) {
-    const forId = el.tagName === 'LABEL' ? el.getAttribute('for') : null;
-    if (forId) labelsFor.set(forId, [...(labelsFor.get(forId) ?? []), el]);
-  }
-
   const visible = (el: Element): boolean => {
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return false;
@@ -342,6 +375,227 @@ export function pageRun(request: PageOp): PageResult {
     return block + Array.from(children).map(blockText).join('') + block;
   };
 
+  // ---- Recording ----------------------------------------------------------------------------
+
+  type Recorder = { stop: () => void; checking: boolean; buffer: RecordEvent[] };
+  const holder = window as unknown as { forceClawRecorder?: Recorder };
+
+  const INTERACTIVE = new Set([
+    'button',
+    'link',
+    'tab',
+    'option',
+    'menuitem',
+    'menuitemradio',
+    'menuitemcheckbox',
+    'checkbox',
+    'radio',
+    'switch',
+    'combobox',
+    'textbox',
+    'searchbox',
+    'spinbutton',
+    'treeitem',
+  ]);
+
+  const firstLine = (text: string | null | undefined): string =>
+    (text ?? '')
+      .split('\n')
+      .map((l) => norm(l))
+      .find(Boolean) ?? '';
+
+  const dialogName = (el: Element): string | undefined => {
+    for (let node = parentOf(el); node; node = parentOf(node)) {
+      if (node instanceof Element && roleOf(node) === 'dialog') {
+        const name = labelsOf(node).map(norm).find(Boolean);
+        const heading = descendants(node).find((d) => roleOf(d) === 'heading');
+        return name ?? (heading ? norm(deepText(heading)) : undefined);
+      }
+    }
+    return undefined;
+  };
+
+  /** How the driver would name this element, and whether that name finds it again. */
+  const targetOf = (el: Element): { target: Target | null; unsure: boolean } => {
+    const role = roleOf(el);
+    let target: Target | null = null;
+    const label = labelsOf(el).map(stripStar).find(Boolean);
+    if ((role === 'checkbox' || role === 'radio') && label) target = { checkbox: label };
+    else if (isControl(el) && label) target = { field: label };
+    else if (KINDS.includes(role)) {
+      const name = role === 'option' ? firstLine((el as HTMLElement).innerText) : namesOf(el).map(norm).find(Boolean);
+      if (name) target = { [role]: name };
+    }
+    if (!target) {
+      const text = firstLine(el instanceof HTMLElement ? el.innerText : el.textContent);
+      if (text && text.length <= 80) target = { text };
+    }
+    if (!target) return { target: null, unsure: true };
+    const dialog = role === 'option' ? undefined : dialogName(el);
+    if (dialog) target.in = dialog;
+    const first = role === 'option' ? el : findAll(target)[0];
+    const found = Boolean(first) && (first === el || isInside(el, first) || isInside(first, el));
+    return { target, unsure: !found };
+  };
+
+  const recorder = (action: 'start' | 'stop' | 'check' | 'endCheck' | 'take'): PageResult => {
+    const current = holder.forceClawRecorder;
+    if (action === 'take') return current ? current.buffer.splice(0) : [];
+    if (action === 'check' || action === 'endCheck') {
+      if (current) current.checking = action === 'check';
+      document.documentElement.style.cursor = action === 'check' ? 'crosshair' : '';
+      return true;
+    }
+    if (action === 'stop') {
+      current?.stop();
+      delete holder.forceClawRecorder;
+      document.documentElement.style.cursor = '';
+      return true;
+    }
+    if (current) return true;
+
+    const state: Recorder = { stop: () => {}, checking: false, buffer: [] };
+    const runtime = (
+      globalThis as { chrome?: { runtime?: { id?: string; sendMessage?: (message: unknown) => Promise<unknown> } } }
+    ).chrome?.runtime;
+    const emit = (event: Omit<RecordEvent, 't' | 'url'>): void => {
+      const full: RecordEvent = { t: Date.now(), url: location.href, ...event };
+      if (runtime?.id && runtime.sendMessage) runtime.sendMessage({ forceClawRecord: full }).catch(() => {});
+      else state.buffer.push(full);
+    };
+    const pathOf = (event: Event): Element[] => event.composedPath().filter((n): n is Element => n instanceof Element);
+    const pickFrom = (path: Element[]): Element | undefined =>
+      path.find((el) => INTERACTIVE.has(roleOf(el)) || isControl(el)) ?? path[0];
+
+    /** Fields typed into, waiting for the person to leave them. */
+    const typing = new Map<Element, { target: Target | null; unsure: boolean; role: string }>();
+    const isSecret = (el: Element): boolean => el instanceof HTMLInputElement && el.type === 'password';
+    const valueOf = (el: Element): string =>
+      isSecret(el)
+        ? ''
+        : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+        ? el.value
+        : norm(el.textContent);
+    const fillOf = (el: Element): { value: string; secret?: true } =>
+      isSecret(el) ? { value: '', secret: true } : { value: valueOf(el) };
+    const flush = (except?: Element): void => {
+      for (const [el, described] of [...typing]) {
+        if (el === except) continue;
+        typing.delete(el);
+        emit({ kind: 'fill', ...described, ...fillOf(el) });
+      }
+    };
+
+    const onInput = (event: Event): void => {
+      const el = pathOf(event)[0];
+      if (!event.isTrusted || !el || el instanceof HTMLSelectElement) return;
+      if (el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)) return;
+      if (typing.has(el)) return;
+      refresh();
+      typing.set(el, { ...targetOf(el), role: roleOf(el) });
+    };
+    const onFocusOut = (event: Event): void => {
+      const el = pathOf(event)[0];
+      if (el && typing.has(el)) {
+        const described = typing.get(el);
+        typing.delete(el);
+        if (described) emit({ kind: 'fill', ...described, ...fillOf(el) });
+      }
+    };
+    const onChange = (event: Event): void => {
+      const el = pathOf(event)[0];
+      // Not checking isTrusted: browsers fire change on a select from script-like code paths too.
+      if (!(el instanceof HTMLSelectElement)) return;
+      refresh();
+      const option = el.selectedOptions[0];
+      emit({ kind: 'select', ...targetOf(el), role: 'combobox', value: norm(option?.label || option?.text) });
+    };
+    const onKeyDown = (event: Event): void => {
+      const el = pathOf(event)[0];
+      if (!event.isTrusted || (event as KeyboardEvent).key !== 'Enter' || el instanceof HTMLTextAreaElement) return;
+      flush();
+      emit({ kind: 'press', target: null, role: '', value: 'Enter' });
+    };
+    /** In check mode the page must not react to the click. */
+    const swallow = (event: Event): void => {
+      if (!state.checking || !event.isTrusted) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const onCheck = (path: Element[]): void => {
+      state.checking = false;
+      document.documentElement.style.cursor = '';
+      const output = path.find((el) =>
+        ['RECORDS-RECORD-LAYOUT-ITEM', 'RECORDS-HIGHLIGHTS-DETAILS-ITEM'].includes(el.tagName)
+      );
+      if (output) {
+        const label =
+          output.getAttribute('field-label') ??
+          firstLine(descendants(output).find((d) => d.children.length === 0 && norm(d.textContent))?.textContent);
+        emit({
+          kind: 'check',
+          check: 'value',
+          target: { field: label },
+          role: 'field',
+          unsure: false,
+          value: readLines(output, label).join('\n'),
+        });
+        return;
+      }
+      const el = pickFrom(path);
+      if (!el) return;
+      const described = targetOf(el);
+      if (isControl(el) && described.target?.field && !isSecret(el)) {
+        emit({ kind: 'check', check: 'value', ...described, role: roleOf(el), value: readLines(el).join('\n') });
+      } else {
+        emit({ kind: 'check', check: 'visible', ...described, role: roleOf(el) });
+      }
+    };
+    const onClick = (event: Event): void => {
+      if (!event.isTrusted) return;
+      const path = pathOf(event);
+      if (state.checking) {
+        swallow(event);
+        refresh();
+        onCheck(path);
+        return;
+      }
+      const el = pickFrom(path);
+      if (!el) return;
+      // A click on a checkbox's label is followed by a click on the checkbox itself: record that one.
+      const label = path.find((n): n is HTMLLabelElement => n instanceof HTMLLabelElement);
+      if (
+        !isControl(el) &&
+        label?.control &&
+        ['checkbox', 'radio'].includes((label.control as HTMLInputElement).type)
+      ) {
+        return;
+      }
+      flush(el);
+      refresh();
+      emit({ kind: 'click', ...targetOf(el), role: roleOf(el) });
+    };
+
+    const listeners: Array<[string, (event: Event) => void]> = [
+      ['pointerdown', swallow],
+      ['mousedown', swallow],
+      ['pointerup', swallow],
+      ['mouseup', swallow],
+      ['click', onClick],
+      ['input', onInput],
+      ['focusout', onFocusOut],
+      ['change', onChange],
+      ['keydown', onKeyDown],
+    ];
+    for (const [type, listener] of listeners) document.addEventListener(type, listener, true);
+    state.stop = (): void => {
+      flush();
+      for (const [type, listener] of listeners) document.removeEventListener(type, listener, true);
+    };
+    holder.forceClawRecorder = state;
+    return true;
+  };
+
   // ---- Operations ---------------------------------------------------------------------------
 
   switch (request.op) {
@@ -433,6 +687,8 @@ export function pageRun(request: PageOp): PageResult {
       if (request.key === 'Enter' && el instanceof HTMLInputElement && el.form) el.form.requestSubmit();
       return true;
     }
+    case 'record':
+      return recorder(request.action);
     default:
       return null;
   }

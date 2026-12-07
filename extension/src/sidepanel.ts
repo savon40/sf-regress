@@ -2,8 +2,19 @@ import { describeStep } from '../../src/engine/describe.js';
 import { parseTest, TestFileError } from '../../src/engine/loader.js';
 import { isProduction, runTests, type RunEvent } from '../../src/engine/runner.js';
 import type { OrgClient, OrgInfo, StepResult, TestDefinition } from '../../src/engine/types.js';
-import { closeConversation, initCreate, openCreate } from './create.js';
-import { $, append, button, fileSlug, fillList, type Tone } from './dom.js';
+import { closeConversation, initCreate, openCreate, openCreateWith } from './create.js';
+import { cancelRecording, initRecord, startRecording } from './record.js';
+import { $, append, button, errorText, fileSlug, fillList, type Tone } from './dom.js';
+import { splitPath } from './script-name.js';
+import {
+  cleanFolder,
+  countFiles,
+  fillFolderOptions,
+  folderLabel,
+  folderOf,
+  folderTree,
+  type FolderTree,
+} from './folders.js';
 import { GitHubRepo, NEW_REPO_URL, newTokenUrl, parseRepo, type RepoInfo, type ScriptFile } from './github.js';
 import { addRun, clearHistory, downloadHistory, loadHistory, type LogLine } from './history.js';
 import { findSession, orgClient, type OrgSession } from './org.js';
@@ -34,6 +45,7 @@ const busyButtons = [
   'check',
   'refresh',
   'new-script',
+  'record-script',
   'run-selected',
   'ai-selected',
   'edit-selected',
@@ -204,6 +216,7 @@ async function setTab(tab: Tab, selectPath?: string): Promise<void> {
   }
   closeEditor();
   closeConversation();
+  void cancelRecording();
   $('history-view').hidden = tab !== 'history';
   $('list-view').hidden = tab === 'history';
   if (tab === 'history') return renderHistory();
@@ -213,25 +226,68 @@ async function setTab(tab: Tab, selectPath?: string): Promise<void> {
   const box = $('scripts');
   box.replaceChildren();
   const inTab = files.filter((f) => groupOf(f.path).key === tab);
+  const root = GROUPS.find((g) => g.key === tab)?.folder ?? '';
   if (inTab.length === 0) {
-    const folder = GROUPS.find((g) => g.key === tab)?.folder ?? '';
-    write(box, `Nothing here yet. Click "+ New", or add YAML files to ${folder} in the repo.`, 'dim');
+    write(box, `Nothing here yet. Click "+ New", or add YAML files to ${root} in the repo.`, 'dim');
   }
-  for (const file of inTab) {
-    const item = document.createElement('button');
-    item.className = 'script';
-    item.textContent = displayName(file.path);
-    item.title = file.path;
-    item.dataset.path = file.path;
-    item.addEventListener('click', () => void selectScript(file));
-    box.append(item);
-  }
+  if (selectPath) openFoldersOf(selectPath);
+  renderTree(box, folderTree(inTab, root), root);
   const toSelect = selectPath ? inTab.find((f) => f.path === selectPath) : undefined;
   if (toSelect) await selectScript(toSelect);
 }
 
 for (const t of Array.from(document.querySelectorAll<HTMLButtonElement>('#tabs .tab'))) {
   t.addEventListener('click', () => void setTab(t.dataset.tab as Tab));
+}
+
+/** Folders the person has open in the list (full paths ending in "/"), kept across refreshes. */
+const openFolders = new Set<string>();
+
+function openFoldersOf(path: string): void {
+  const parts = path.split('/');
+  for (let i = 1; i < parts.length; i++) openFolders.add(`${parts.slice(0, i).join('/')}/`);
+}
+
+/** Folders first (collapsible, with a count), then the scripts at this level. */
+function renderTree(box: HTMLElement, tree: FolderTree, dir: string): void {
+  const names = [...tree.folders.keys()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  for (const name of names) {
+    const child = tree.folders.get(name) as FolderTree;
+    const path = `${dir}${name}/`;
+    const details = document.createElement('details');
+    details.className = 'folder';
+    details.open = openFolders.has(path);
+    details.addEventListener('toggle', () => {
+      if (details.open) openFolders.add(path);
+      else openFolders.delete(path);
+    });
+    const summary = document.createElement('summary');
+    summary.textContent = name;
+    const count = document.createElement('span');
+    count.className = 'count';
+    count.textContent = String(countFiles(child));
+    summary.append(count);
+    const body = document.createElement('div');
+    body.className = 'folder-body';
+    renderTree(body, child, path);
+    details.append(summary, body);
+    box.append(details);
+  }
+  for (const file of tree.files) {
+    const item = document.createElement('button');
+    item.className = 'script';
+    item.textContent = splitPath(file.path).stem;
+    item.title = file.path;
+    item.dataset.path = file.path;
+    item.addEventListener('click', () => void selectScript(file));
+    box.append(item);
+  }
+}
+
+/** Where a new script goes by default: the folder of the script selected in this tab. */
+function defaultFolder(): string {
+  const root = GROUPS.find((g) => g.key === activeTab)?.folder ?? '';
+  return selected && groupOf(selected.file.path).key === activeTab ? folderOf(selected.file.path, root) : '';
 }
 
 function clearSelection(): void {
@@ -271,6 +327,41 @@ async function selectScript(file: ScriptFile): Promise<void> {
 
 // ---- Editing -------------------------------------------------------------------------------------
 
+/**
+ * Commits a script. `replacing` is the file it replaces: at the same path an update (refused if it
+ * changed on GitHub since), at another path a rename - the new file is written, then the old one
+ * deleted.
+ */
+async function writeScript(path: string, text: string, replacing?: ScriptFile): Promise<void> {
+  if (!repo || !repoInfo) throw new Error('No repo connected.');
+  const branch = repoInfo.defaultBranch;
+  if (!replacing || replacing.path === path) {
+    await repo.writeFile(
+      path,
+      text,
+      `${replacing ? 'Update' : 'Add'} ${path} (ForceClaw Steps)`,
+      branch,
+      replacing?.sha
+    );
+    return;
+  }
+  if (files.some((f) => f.path === path)) throw new Error(`${path} already exists. Pick another name.`);
+  await repo.writeFile(path, text, `Rename ${replacing.path} to ${path} (ForceClaw Steps)`, branch);
+  try {
+    await repo.deleteFile(
+      replacing.path,
+      replacing.sha,
+      `Rename ${replacing.path} to ${path} (ForceClaw Steps)`,
+      branch
+    );
+  } catch (error) {
+    await loadScripts(path);
+    throw new Error(
+      `Saved ${path}, but couldn't delete the old ${replacing.path} (${errorText(error)}). Delete it from the list.`
+    );
+  }
+}
+
 function openEditor(group: string, file?: ScriptFile, text?: string): void {
   editing = { group, file };
   $('list-view').hidden = true;
@@ -279,9 +370,10 @@ function openEditor(group: string, file?: ScriptFile, text?: string): void {
   $('editor-log').replaceChildren();
   const folder = GROUPS.find((g) => g.key === group)?.folder ?? '';
   $('editor-title').textContent = file ? `Edit ${file.path}` : `New ${group === 'tests' ? 'test' : 'task'}`;
-  $('editor-name-row').hidden = Boolean(file);
-  $<HTMLInputElement>('editor-name').value = '';
-  $('editor-folder').textContent = `Saved as ${folder}<file name>.yaml`;
+  $<HTMLInputElement>('editor-name').value = file ? splitPath(file.path).stem : '';
+  $<HTMLInputElement>('editor-dir').value = folderLabel(file ? folderOf(file.path, folder) : defaultFolder());
+  fillFolderOptions(files, folder);
+  $('editor-folder').textContent = `Saved in ${folder || 'the repo'}<folder>/<file name>.yaml`;
   $<HTMLTextAreaElement>('editor-text').value = text ?? TEMPLATES[group] ?? '';
 }
 
@@ -294,6 +386,7 @@ function closeEditor(): void {
 function showList(): void {
   closeEditor();
   closeConversation();
+  void cancelRecording();
   if (activeTab !== 'history') $('list-view').hidden = false;
 }
 
@@ -304,6 +397,19 @@ function openConversation(group: string, existing?: { file: ScriptFile; text: st
 }
 
 button('new-script').addEventListener('click', () => openConversation(activeTab));
+button('record-script').addEventListener('click', () =>
+  guarded($('log'), async () => {
+    closeEditor();
+    closeConversation();
+    $('list-view').hidden = true;
+    try {
+      await startRecording(activeTab);
+    } catch (error) {
+      $('list-view').hidden = false;
+      throw error;
+    }
+  })
+);
 button('ai-selected').addEventListener('click', () => {
   if (selected) openConversation(groupOf(selected.file.path).key, selected);
 });
@@ -319,12 +425,12 @@ button('editor-save').addEventListener('click', () =>
     out.replaceChildren();
     const text = $<HTMLTextAreaElement>('editor-text').value;
     const group = GROUPS.find((g) => g.key === editing?.group);
-    let path = editing.file?.path;
-    if (!path) {
-      const slug = fileSlug($<HTMLInputElement>('editor-name').value);
-      if (!slug) throw new Error('Give the file a name.');
-      path = `${group?.folder ?? ''}${slug}.yaml`;
-      if (files.some((f) => f.path === path)) throw new Error(`${path} already exists. Pick another name.`);
+    const slug = fileSlug($<HTMLInputElement>('editor-name').value);
+    if (!slug) throw new Error('Give the file a name.');
+    const dir = `${group?.folder ?? ''}${cleanFolder($<HTMLInputElement>('editor-dir').value)}`;
+    const path = `${dir}${slug}.yaml`;
+    if (path !== editing.file?.path && files.some((f) => f.path === path)) {
+      throw new Error(`${path} already exists. Pick another name.`);
     }
     let test: TestDefinition;
     try {
@@ -340,8 +446,7 @@ button('editor-save').addEventListener('click', () =>
         'err'
       );
     }
-    const message = `${editing.file ? 'Update' : 'Add'} ${path} (ForceClaw Steps)`;
-    await repo.writeFile(path, text, message, repoInfo.defaultBranch, editing.file?.sha);
+    await writeScript(path, text, editing.file);
     write(out, `Saved ${path}.`, 'ok');
     closeEditor();
     log(`Saved ${path} to ${settings?.repo ?? 'the repo'}.`, 'ok');
@@ -536,16 +641,11 @@ button('history-clear').addEventListener('click', () => void clearHistory().then
 
 initCreate({
   connectOrg,
+  scriptFiles: () => files,
+  defaultFolder,
   anthropicKey: () => settings?.anthropicKey,
-  async saveScript(path, text, sha) {
-    if (!repo || !repoInfo) throw new Error('No repo connected.');
-    await repo.writeFile(
-      path,
-      text,
-      `${sha ? 'Update' : 'Add'} ${path} (ForceClaw Steps)`,
-      repoInfo.defaultBranch,
-      sha
-    );
+  async saveScript(path, text, replacing) {
+    await writeScript(path, text, replacing);
     showList();
     $('log').replaceChildren();
     log(`Saved ${path} to ${settings?.repo ?? 'the repo'}.`, 'ok');
@@ -571,6 +671,26 @@ initCreate({
   openEditor: (group, file, text) => openEditor(group, file, text),
   close: () => showList(),
   stepLine,
+});
+
+initRecord({
+  connectOrg,
+  scriptFiles: () => files,
+  defaultFolder,
+  async saveScript(path, text) {
+    if (!repo || !repoInfo) throw new Error('No repo connected.');
+    await repo.writeFile(path, text, `Add ${path} (ForceClaw Steps)`, repoInfo.defaultBranch);
+    showList();
+    $('log').replaceChildren();
+    log(`Saved ${path} to ${settings?.repo ?? 'the repo'}.`, 'ok');
+    await loadScripts(path);
+  },
+  existingPaths: () => files.map((f) => f.path),
+  tidyWithAi: (group, request, shown) => {
+    $('list-view').hidden = true;
+    openCreateWith(group, request, shown);
+  },
+  close: () => showList(),
 });
 
 // ---- Start -----------------------------------------------------------------------------------------

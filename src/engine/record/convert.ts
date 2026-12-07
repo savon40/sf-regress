@@ -23,7 +23,9 @@ export type DraftStep = {
 };
 
 export type DraftTest = {
+  kind?: 'test' | 'task';
   name: string;
+  description?: string;
   tags: string[];
   params: Record<string, string>;
   steps: DraftStep[];
@@ -322,7 +324,7 @@ function sameText(a: string, b: string): boolean {
   return cleanLabel(a).toLowerCase() === cleanLabel(b).toLowerCase();
 }
 
-function relativePath(url: string, baseUrl: string): string {
+export function relativePath(url: string, baseUrl: string): string {
   try {
     const parsed = new URL(url);
     return parsed.origin === new URL(baseUrl).origin ? parsed.pathname + parsed.search : url;
@@ -335,7 +337,7 @@ function relativePath(url: string, baseUrl: string): string {
  * App Launcher -> search -> pick an item is slow and fragile to replay (the menu is a popover
  * whose items aren't a normal listbox). Where the pick opened a page, go straight to that page.
  */
-function shortcutAppLauncher(steps: DraftStep[], recording: Recording): DraftStep[] {
+export function shortcutAppLauncher(steps: DraftStep[], recording: Recording): DraftStep[] {
   const result = [...steps];
   for (let i = 0; i < result.length; i++) {
     const button = result[i].args.button;
@@ -366,9 +368,13 @@ function shortcutAppLauncher(steps: DraftStep[], recording: Recording): DraftSte
 // ---------------------------------------------------------------------------
 // 3. Typed values -> params.
 
-type Params = { values: Record<string, string>; byValue: Map<string, string> };
+export type Params = { values: Record<string, string>; byValue: Map<string, string> };
 
-function parameterize(steps: DraftStep[]): Params {
+/**
+ * Typed values become params. With `unique` (tests), names and subjects get a $run.id suffix so
+ * reruns don't collide; tasks must use the same values every run, so they don't.
+ */
+export function parameterize(steps: DraftStep[], unique = true): Params {
   const params: Params = { values: {}, byValue: new Map() };
   for (const step of steps) {
     if (step.type !== 'browser.fill') continue;
@@ -379,7 +385,7 @@ function parameterize(steps: DraftStep[]): Params {
     let name = params.byValue.get(value);
     if (!name) {
       name = uniqueName(camelCase(field) || 'value', params.values);
-      params.values[name] = UNIQUE_FIELD.test(field) && /[a-z]/i.test(value) ? `${value} $run.id` : value;
+      params.values[name] = unique && UNIQUE_FIELD.test(field) && /[a-z]/i.test(value) ? `${value} $run.id` : value;
       params.byValue.set(value, name);
     }
     step.args.value = `$${name}`;
@@ -406,7 +412,7 @@ function parameterize(steps: DraftStep[]): Params {
 // ---------------------------------------------------------------------------
 // 4. Records created while recording -> variables + cleanup.
 
-function addCreatedRecords(
+export function addCreatedRecords(
   steps: DraftStep[],
   recording: Recording,
   options: ConvertOptions,

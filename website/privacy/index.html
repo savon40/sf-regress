@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy policy - ForceClaw Steps</title>
+    <meta name="description" content="How the ForceClaw Steps Chrome extension handles your data." />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --text: #1f2328;
+        --muted: #59636e;
+        --bg: #ffffff;
+        --line: #d1d9e0;
+        --link: #0969da;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e6edf3;
+          --muted: #9198a1;
+          --bg: #0d1117;
+          --line: #3d444d;
+          --link: #4493f8;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 48px 20px 80px;
+      }
+      h1 {
+        font-size: 2rem;
+        line-height: 1.25;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 1.25rem;
+        margin: 40px 0 8px;
+        padding-top: 16px;
+        border-top: 1px solid var(--line);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      a {
+        color: var(--link);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 12px 0;
+        font-size: 0.95rem;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        font-weight: 600;
+      }
+      li {
+        margin: 4px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy policy</h1>
+      <p class="muted">ForceClaw Steps Chrome extension. Effective 7 December 2026.</p>
+
+      <p>
+        ForceClaw Steps is a Chrome extension for saving, recording and running repeatable Salesforce steps: regression
+        tests, deployment tasks and sandbox refresh tasks. This page explains what data the extension handles, where
+        that data goes, and what stays on your computer.
+      </p>
+
+      <p>
+        <strong>In short:</strong> there is no ForceClaw server. The extension talks only to your own Salesforce org,
+        your own GitHub repository, and, if you choose to use the AI features with your own key, Anthropic. We don't
+        collect, receive, sell or share your data, and the extension contains no analytics or tracking.
+      </p>
+
+      <h2>What the extension handles</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Why</th>
+            <th>Where it goes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Your Salesforce session for the tab you're using</td>
+            <td>To call your org's API as you, the logged-in user, when you run, record or create a script</td>
+            <td>Only to that same Salesforce org</td>
+          </tr>
+          <tr>
+            <td>Salesforce page content and data in your org</td>
+            <td>To click, fill in and check fields when a script runs, and to read the records a script checks</td>
+            <td>Stays between the extension and your org</td>
+          </tr>
+          <tr>
+            <td>What you click and type while recording</td>
+            <td>
+              To turn a recording into a script. Recording only happens after you press Record, and stops when you press
+              Stop or close the panel
+            </td>
+            <td>Kept in the side panel until you save it to your GitHub repository or discard it</td>
+          </tr>
+          <tr>
+            <td>Your GitHub repository name and access token</td>
+            <td>To read and save your scripts</td>
+            <td>Only to GitHub. Scripts are saved in your repository, under your GitHub account's control</td>
+          </tr>
+          <tr>
+            <td>Your Anthropic API key (optional)</td>
+            <td>To use the AI features with your own Anthropic account</td>
+            <td>Only to Anthropic</td>
+          </tr>
+          <tr>
+            <td>Run history: script name, org name, your Salesforce username, the result and each step's log</td>
+            <td>So you can see what ran where</td>
+            <td>Stays in your browser</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>The AI features</h2>
+      <p>
+        The AI features are optional and only work with an Anthropic API key that you provide. When you ask the AI to
+        write, change or tidy up a script, the extension sends Anthropic:
+      </p>
+      <ul>
+        <li>what you typed in the conversation, and your answers to its questions</li>
+        <li>the script being changed, or the steps you recorded and the pages you visited while recording</li>
+        <li>
+          descriptions of the Salesforce objects involved: object and field names, field types, picklist values, record
+          types, buttons and approval process names
+        </li>
+        <li>your team notes file (FORCECLAW.md) from your scripts repository, if there is one</li>
+        <li>
+          the results of trial runs of the draft script, including error messages, which can contain values shown on the
+          page
+        </li>
+      </ul>
+      <p>
+        These requests go directly from your browser to Anthropic under your own Anthropic account, and Anthropic's
+        <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a> and
+        <a href="https://www.anthropic.com/legal/privacy">privacy policy</a> apply to them. Nothing is sent to Anthropic
+        when you run a saved script: the AI is only used while writing one.
+      </p>
+
+      <h2>What stays in your browser</h2>
+      <p>
+        Your settings (repository, GitHub token, Anthropic key) and run history are kept in Chrome's local extension
+        storage on this computer. They are not synced to other devices. You can remove them with Disconnect or Forget in
+        the extension's Settings, by clearing the run history, or by removing the extension.
+      </p>
+
+      <h2>What we don't do</h2>
+      <ul>
+        <li>We don't run a server that receives your data, and we can't see your scripts, orgs, tokens or keys.</li>
+        <li>We don't use analytics, tracking or advertising.</li>
+        <li>We don't sell or transfer your data to anyone.</li>
+        <li>We don't use your data for any purpose other than the extension's features described above.</li>
+        <li>We don't use your data to determine creditworthiness or for lending purposes.</li>
+        <li>The extension doesn't record password fields.</li>
+      </ul>
+      <p>
+        The use of information received from Google APIs will adhere to the
+        <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use"
+          >Chrome Web Store User Data Policy</a
+        >, including the Limited Use requirements.
+      </p>
+
+      <h2>Security</h2>
+      <p>
+        The extension uses your existing Salesforce login rather than storing a Salesforce password. Production orgs can
+        only run saved scripts; recording and AI writing are refused there. We recommend a GitHub token limited to your
+        scripts repository, with an expiry date.
+      </p>
+
+      <h2>Children</h2>
+      <p>ForceClaw Steps is a tool for Salesforce professionals and is not directed at children under 13.</p>
+
+      <h2>Changes to this policy</h2>
+      <p>
+        If a future version of the extension handles data differently, we will update this page and its effective date
+        before that version is released, and tell users in the extension.
+      </p>
+
+      <h2>Contact</h2>
+      <p>Questions about this policy: <a href="mailto:privacy@forceclaw.ai">privacy@forceclaw.ai</a></p>
+    </main>
+  </body>
+</html>

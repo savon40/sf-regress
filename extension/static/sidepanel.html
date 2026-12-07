@@ -122,6 +122,22 @@
         border: 1px solid #e2e2e2;
         border-radius: 6px;
       }
+      details.folder > summary {
+        cursor: pointer;
+        padding: 5px 2px;
+        font-weight: 600;
+        list-style-position: inside;
+      }
+      details.folder > summary .count {
+        color: #777;
+        font-weight: 400;
+        margin-left: 6px;
+      }
+      details.folder > .folder-body {
+        margin-left: 14px;
+        padding-left: 8px;
+        border-left: 1px solid #e2e2e2;
+      }
       .script.selected {
         border-color: #0176d3;
         background: #eef4ff;
@@ -290,6 +306,16 @@
         margin: 4px 0;
         color: #8a5300;
       }
+      #rec-check.active {
+        background: #fff4d6;
+        border-color: #c48a00;
+        color: #6b4b00;
+      }
+      #rec-log {
+        margin-top: 10px;
+        font: 12px/1.4 ui-monospace, monospace;
+        white-space: pre-wrap;
+      }
       .ok {
         color: #2e844a;
       }
@@ -370,8 +396,12 @@
 
       <div id="list-view">
         <p class="muted" id="tab-blurb"></p>
-        <button id="new-script" class="secondary">+ New</button>
+        <div class="row">
+          <button id="new-script" class="secondary">+ New (describe it)</button>
+          <button id="record-script" class="secondary">● Record</button>
+        </div>
         <div id="scripts"></div>
+        <datalist id="folder-options"></datalist>
 
         <div id="selected" hidden>
           <div class="title" id="sel-title"></div>
@@ -401,9 +431,56 @@
         </div>
       </div>
 
+      <div id="recorder" hidden>
+        <h2 id="rec-title"></h2>
+        <div id="rec-live">
+          <p class="muted">
+            Do the steps in the Salesforce tab. Each click and value shows up below. To check something (a field's
+            value, a message), click "Add a check", then click it on the page.
+          </p>
+          <button id="rec-check" class="secondary">Add a check</button>
+          <div class="row">
+            <button id="rec-undo" class="secondary">Undo last step</button>
+            <button id="rec-stop">Stop recording</button>
+          </div>
+          <button id="rec-cancel" class="link">Cancel</button>
+        </div>
+        <p class="muted" id="rec-empty">No steps yet.</p>
+        <ol class="plain" id="rec-steps"></ol>
+        <div id="rec-done" class="card" hidden>
+          <div id="rec-notes-head"><strong>Please check:</strong></div>
+          <ul class="notes" id="rec-notes"></ul>
+          <label for="rec-name">Name</label>
+          <input id="rec-name" type="text" placeholder="e.g. New partner account" autocomplete="off" />
+          <label for="rec-dir">Folder</label>
+          <input id="rec-dir" type="text" list="folder-options" placeholder="(top level)" autocomplete="off" />
+          <p class="muted" id="rec-folder"></p>
+          <button id="rec-ai">Tidy it up with AI</button>
+          <button id="rec-save" class="secondary">Save as recorded</button>
+          <button id="rec-discard" class="link">Discard</button>
+          <details>
+            <summary>Show the YAML</summary>
+            <pre id="rec-yaml"></pre>
+          </details>
+        </div>
+        <div id="rec-log"></div>
+      </div>
+
       <div id="create" hidden>
         <h2 id="create-title"></h2>
         <p class="muted" id="create-hint"></p>
+        <div id="name-box">
+          <div id="name-fields">
+            <label for="draft-title">Name</label>
+            <input id="draft-title" type="text" autocomplete="off" />
+            <label for="draft-dir">Folder</label>
+            <input id="draft-dir" type="text" list="folder-options" placeholder="(top level)" autocomplete="off" />
+            <label for="draft-file">File name</label>
+            <input id="draft-file" type="text" autocomplete="off" />
+            <p class="muted" id="draft-folder"></p>
+          </div>
+          <button id="rename-save" class="secondary" hidden>Save name and folder</button>
+        </div>
         <div id="chat"></div>
 
         <div id="questions" class="card" hidden>
@@ -431,11 +508,7 @@
             <summary>Show the YAML</summary>
             <pre id="draft-yaml"></pre>
           </details>
-          <div id="draft-file-row">
-            <label for="draft-file">File name</label>
-            <input id="draft-file" type="text" autocomplete="off" />
-            <p class="muted" id="draft-folder"></p>
-          </div>
+          <div id="draft-names"></div>
           <button id="draft-save">Save to the repo</button>
           <button id="draft-edit" class="secondary">Edit the YAML myself</button>
         </div>
@@ -451,6 +524,8 @@
       <div id="editor" hidden>
         <h2 id="editor-title"></h2>
         <div id="editor-name-row">
+          <label for="editor-dir">Folder</label>
+          <input id="editor-dir" type="text" list="folder-options" placeholder="(top level)" autocomplete="off" />
           <label for="editor-name">File name</label>
           <input id="editor-name" type="text" placeholder="e.g. imdrf-record-type-ids" autocomplete="off" />
           <p class="muted" id="editor-folder"></p>

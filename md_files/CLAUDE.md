@@ -26,7 +26,7 @@ Saved, repeatable Salesforce org steps - regression tests, manual deployment ste
 - API: `extension/src/org.ts` - an `OrgClient` backed by `fetch` + the org tab's `sid` cookie from the `*.my.salesforce.com` domain (the Salesforce Inspector approach)
 - Browser steps: the engine's in-page driver (`src/engine/page-script/`) run in the user's own tab with `chrome.scripting.executeScript` in every frame (`extension/src/tab-transport.ts`). Simulated DOM events; works with other extensions installed and reaches classic Setup iframes.
 - `chrome.debugger` was tried in the E1 spike: real (trusted) input, but it can't attach while another extension (Salesforce Inspector etc.) has an iframe in the page, and shows a "debugging" bar. Possible later fallback for components that ignore simulated input (spike code in git history, commit `ff66715`).
-- Recording (E5): our own recorder in the page (Playwright's recorder isn't available in an extension), capturing field labels and button names at click time; reuse the post-processing in `src/engine/record/`
+- Recording (E5): our own recorder, part of the in-page driver (`pageRun`'s `record` op), so a recorded target is named exactly the way the driver finds it on replay; `src/engine/record/from-page.ts` turns its events into steps and reuses the CLI recorder's post-processing. "Tidy it up with AI" hands a recording to the E4 conversation
 
 ## The CLI (built first)
 

@@ -35,6 +35,9 @@ them from here and runs them against the org open in your browser tab.
 \`FORCECLAW.md\` holds your team's notes for the AI that writes scripts (conventions, users,
 environments). Keep it up to date - it is read every time a script is created or changed.
 
+Inside each folder you can make your own folders to group scripts (\`tests/Account Tests/\`,
+\`tests/Nov 2026 Release/\`); the extension shows them as folders.
+
 Each script is one YAML file, reviewed like code. Write them by hand for now; creating them in the
 extension (describe in plain English, or record yourself doing it) is coming.
 

@@ -81,7 +81,7 @@ export class ScriptPage implements BrowserPage {
 
   public async unselectedTabTexts(): Promise<string[]> {
     const results = await this.transport.run({ op: 'tabs' });
-    return results.flatMap((r) => (Array.isArray(r.result) ? r.result : []));
+    return results.flatMap((r) => (Array.isArray(r.result) ? (r.result as string[]) : []));
   }
 
   public async screenshot(path: string): Promise<void> {

@@ -6,7 +6,10 @@ import type { DraftTest } from './convert.js';
  * line ({ field: Industry, value: Banking }), longer ones as blocks, review notes as comments.
  */
 export function toYaml(test: DraftTest, header: string[] = []): string {
-  const body: Record<string, unknown> = { name: test.name, tags: test.tags };
+  const body: Record<string, unknown> = test.kind === 'task' ? { kind: 'task' } : {};
+  body.name = test.name;
+  if (test.description) body.description = test.description;
+  body.tags = test.tags;
   if (Object.keys(test.params).length > 0) body.params = test.params;
   body.steps = test.steps.map((step) => {
     const args = shorthand(step.type, step.args);

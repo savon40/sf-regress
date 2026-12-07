@@ -17,6 +17,8 @@ import type { ScriptFile } from './github.js';
 import { addRun, type LogLine } from './history.js';
 import { metadataSource, type OrgSession } from './org.js';
 import { GROUPS } from './repo-setup.js';
+import { splitPath, withName } from './script-name.js';
+import { cleanFolder, fillFolderOptions, folderLabel, folderOf } from './folders.js';
 import { tabSession } from './tab-transport.js';
 
 export type CreateDeps = {
@@ -26,9 +28,15 @@ export type CreateDeps = {
   teamNotes(): Promise<string | undefined>;
   /** Commits the FORCECLAW.md template and opens it on GitHub to fill in. */
   addTeamNotes(): Promise<void>;
-  /** Commits the script and shows it selected in the list. */
-  saveScript(path: string, text: string, sha?: string): Promise<void>;
+  /**
+   * Commits the script and shows it selected in the list. With `replacing` at another path, the
+   * script is renamed: written at `path`, then the old file deleted.
+   */
+  saveScript(path: string, text: string, replacing?: ScriptFile): Promise<void>;
   existingPaths(): string[];
+  scriptFiles(): ScriptFile[];
+  /** The folder (in the tab's folder) a new script goes in by default. */
+  defaultFolder(): string;
   openEditor(group: string, file?: ScriptFile, text?: string): void;
   /** Back to the script list. */
   close(): void;
@@ -48,6 +56,14 @@ type Conversation = {
   group: string;
   kind: 'test' | 'task';
   existing?: { file: ScriptFile; text: string };
+  /** The tab's folder (tests/, tasks/deploy/, ...): the Folder box is relative to it. */
+  root: string;
+  /** The file name follows the name until the person types their own. */
+  fileFollowsName: boolean;
+  /** The person typed a name: the AI's name no longer replaces it. */
+  nameTyped: boolean;
+  /** The existing script's name, to tell whether the person renamed it. */
+  originalName?: string;
   /** Set when the person closes the panel: late replies are ignored. */
   closed: boolean;
   result?: AuthorResult;
@@ -82,14 +98,35 @@ function hidePrompts(): void {
 export function openCreate(group: string, existing?: { file: ScriptFile; text: string }): void {
   closeConversation();
   let kind: 'test' | 'task' = group === 'tests' ? 'test' : 'task';
+  const root = GROUPS.find((g) => g.key === group)?.folder ?? '';
+  fillFolderOptions(deps.scriptFiles(), root);
+  $<HTMLInputElement>('draft-dir').value = folderLabel(
+    existing ? folderOf(existing.file.path, root) : deps.defaultFolder()
+  );
+  let fileFollowsName = true;
+  let originalName: string | undefined;
+  $<HTMLInputElement>('draft-title').value = '';
+  $<HTMLInputElement>('draft-file').value = '';
   if (existing) {
+    const { stem } = splitPath(existing.file.path);
+    $<HTMLInputElement>('draft-file').value = stem;
     try {
-      kind = parseTest(existing.text, existing.file.path).kind;
+      const test = parseTest(existing.text, existing.file.path);
+      kind = test.kind;
+      $<HTMLInputElement>('draft-title').value = test.name;
+      originalName = test.name;
+      // A file named after the script is renamed with it; a file named otherwise keeps its name.
+      fileFollowsName = stem === fileSlug(test.name);
     } catch {
       // An invalid script can still be fixed by describing the fix.
+      fileFollowsName = false;
     }
   }
-  current = { group, kind, existing, closed: false };
+  current = { group, kind, existing, root, fileFollowsName, nameTyped: false, originalName, closed: false };
+  // Changing a script: the name is at the top, to rename it without the AI. New: on the draft.
+  $(existing ? 'name-box' : 'draft-names').prepend($('name-fields'));
+  $('name-box').hidden = !existing;
+  showDraftPath(current);
   $('create').hidden = false;
   $('chat').replaceChildren();
   hidePrompts();
@@ -107,6 +144,19 @@ export function openCreate(group: string, existing?: { file: ScriptFile; text: s
     existing ? 'e.g. Also give the Finance Manager profile the same value.' : PLACEHOLDERS[group] ?? ''
   );
   input.focus();
+}
+
+/**
+ * Opens a conversation that starts straight away with `request` (e.g. a recording to tidy up),
+ * shown in the chat as `shown`.
+ */
+export function openCreateWith(group: string, request: string, shown: string): void {
+  openCreate(group);
+  if (!deps.anthropicKey()) {
+    chat('Save your Anthropic API key at the top of the panel first (one time), then record again.', 'err');
+    return;
+  }
+  void converse(request, shown);
 }
 
 /** Ends any conversation in progress (pending prompts resolve so the AI loop finishes quietly). */
@@ -299,13 +349,10 @@ function review(c: Conversation, result: AuthorResult, org: OrgInfo): Promise<st
   $('draft-status').textContent = status.text;
   $('draft-status').className = status.tone;
   $('draft-yaml').textContent = result.yaml ?? '';
-  $('draft-file-row').hidden = Boolean(c.existing);
-  const file = $<HTMLInputElement>('draft-file');
-  if (!c.existing && !file.value && test) file.value = fileSlug(test.name);
-  const folder = GROUPS.find((g) => g.key === c.group)?.folder ?? '';
-  $('draft-folder').textContent = `Saved as ${folder}<file name>.yaml`;
+  if (test && !c.nameTyped) setDraftName(c, test.name);
   button('draft-save').disabled = !test;
   $('draft').hidden = false;
+  showDraftPath(c);
   chat('Here is the script. Save it, or say what to change.', '', 'ai');
   $('draft').scrollIntoView({ block: 'start' });
   setSendState(true, 'Ask for this change', 'e.g. Use the System Administrator profile instead of the org default.');
@@ -321,18 +368,22 @@ function review(c: Conversation, result: AuthorResult, org: OrgInfo): Promise<st
 // ---- Buttons ----------------------------------------------------------------------------------------
 
 async function send(): Promise<void> {
-  const c = current;
-  if (!c) return;
   const input = $<HTMLTextAreaElement>('chat-input');
   const text = input.value.trim();
   if (!text) return;
-
   if (!deps.anthropicKey()) {
     chat('Save your Anthropic API key at the top of the panel first (one time).', 'err');
     return;
   }
   input.value = '';
-  chat(text, '', 'you');
+  await converse(text, text);
+}
+
+/** Sends `text` to the AI (shown in the chat as `shown`): starts the conversation or asks for a change. */
+async function converse(text: string, shown: string): Promise<void> {
+  const c = current;
+  if (!c) return;
+  chat(shown, '', 'you');
   setSendState(false, 'Working...');
 
   if (c.review) {
@@ -348,18 +399,61 @@ async function send(): Promise<void> {
   }
 }
 
+function setDraftName(c: Conversation, name: string): void {
+  $<HTMLInputElement>('draft-title').value = name;
+  if (c.fileFollowsName) $<HTMLInputElement>('draft-file').value = fileSlug(name);
+}
+
+function draftDir(c: Conversation): string {
+  return `${c.root}${cleanFolder($<HTMLInputElement>('draft-dir').value)}`;
+}
+
+function draftPath(c: Conversation): string | undefined {
+  const slug = fileSlug($<HTMLInputElement>('draft-file').value);
+  return slug ? `${draftDir(c)}${slug}.yaml` : undefined;
+}
+
+function showDraftPath(c: Conversation): void {
+  const path = draftPath(c);
+  const old = c.existing?.file.path;
+  const name = $<HTMLInputElement>('draft-title').value.trim();
+  // Rename on its own, while no draft is waiting (then "Save to the repo" saves both).
+  button('rename-save').hidden =
+    !c.existing || !$('draft').hidden || (name === (c.originalName ?? name) && path === old);
+  $('draft-folder').textContent = !path
+    ? `Saved as ${draftDir(c)}<file name>.yaml`
+    : old && old !== path
+    ? `${splitPath(old).dir === splitPath(path).dir ? 'Renames' : 'Moves'} ${old} to ${path}`
+    : `Saved as ${path}`;
+}
+
 async function save(): Promise<void> {
   const c = current;
   const result = c?.result;
   if (!c || !result?.yaml || !result.test) return;
-  let path = c.existing?.file.path;
-  if (!path) {
-    const slug = fileSlug($<HTMLInputElement>('draft-file').value);
-    if (!slug) throw new Error('Give the file a name.');
-    path = `${GROUPS.find((g) => g.key === c.group)?.folder ?? ''}${slug}.yaml`;
-    if (deps.existingPaths().includes(path)) throw new Error(`${path} already exists. Pick another name.`);
+  const name = $<HTMLInputElement>('draft-title').value.trim();
+  if (!name) throw new Error('Give the script a name.');
+  const path = draftPath(c);
+  if (!path) throw new Error('Give the file a name.');
+  if (path !== c.existing?.file.path && deps.existingPaths().includes(path)) {
+    throw new Error(`${path} already exists. Pick another name.`);
   }
-  await deps.saveScript(path, result.yaml, c.existing?.file.sha);
+  await deps.saveScript(path, withName(result.yaml, name), c.existing?.file);
+  closeConversation();
+}
+
+/** Saves the existing script under a new name and/or file name, without the AI. */
+async function rename(): Promise<void> {
+  const c = current;
+  if (!c?.existing) return;
+  const name = $<HTMLInputElement>('draft-title').value.trim();
+  if (!name) throw new Error('Give the script a name.');
+  const path = draftPath(c);
+  if (!path) throw new Error('Give the file a name.');
+  if (path !== c.existing.file.path && deps.existingPaths().includes(path)) {
+    throw new Error(`${path} already exists. Pick another name.`);
+  }
+  await deps.saveScript(path, withName(c.existing.text, name), c.existing.file);
   closeConversation();
 }
 
@@ -368,6 +462,30 @@ export function initCreate(dependencies: CreateDeps): void {
   button('chat-send').addEventListener('click', () => void send());
   $('chat-input').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void send();
+  });
+  $('draft-title').addEventListener('input', () => {
+    const c = current;
+    if (!c) return;
+    c.nameTyped = true;
+    if (c.fileFollowsName) $<HTMLInputElement>('draft-file').value = fileSlug($<HTMLInputElement>('draft-title').value);
+    showDraftPath(c);
+  });
+  $('draft-dir').addEventListener('input', () => {
+    if (current) showDraftPath(current);
+  });
+  $('draft-file').addEventListener('input', () => {
+    const c = current;
+    if (!c) return;
+    c.fileFollowsName = false;
+    showDraftPath(c);
+  });
+  button('rename-save').addEventListener('click', () => {
+    button('rename-save').disabled = true;
+    rename()
+      .catch((error) => chat(errorText(error), 'err'))
+      .finally(() => {
+        button('rename-save').disabled = false;
+      });
   });
   button('draft-save').addEventListener('click', () => {
     button('draft-save').disabled = true;
@@ -381,7 +499,8 @@ export function initCreate(dependencies: CreateDeps): void {
     const c = current;
     if (!c?.result?.yaml) return;
     const { group, existing } = c;
-    const yaml = c.result.yaml;
+    const name = $<HTMLInputElement>('draft-title').value.trim();
+    const yaml = name ? withName(c.result.yaml, name) : c.result.yaml;
     closeConversation();
     deps.openEditor(group, existing?.file, yaml);
   });
