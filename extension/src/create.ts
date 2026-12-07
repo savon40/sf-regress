@@ -12,6 +12,7 @@ import { describeStep } from '../../src/engine/describe.js';
 import { parseTest } from '../../src/engine/loader.js';
 import { isProduction, type RunEvent } from '../../src/engine/runner.js';
 import type { OrgClient, OrgInfo, StepResult, TestDefinition } from '../../src/engine/types.js';
+import { AI_ACCESS_REFUSED, allowAi } from './ai-access.js';
 import { $, append, button, errorText, fileSlug, fillList, type Tone } from './dom.js';
 import type { ScriptFile } from './github.js';
 import { addRun, type LogLine } from './history.js';
@@ -176,6 +177,7 @@ export function closeConversation(): void {
 async function start(c: Conversation, request: string): Promise<void> {
   const apiKey = deps.anthropicKey();
   if (!apiKey) throw new Error('Paste your Anthropic API key first.');
+  if (!(await allowAi())) throw new Error(AI_ACCESS_REFUSED);
   const { tab, session, client, org } = await deps.connectOrg();
   if (isProduction(org)) {
     throw new Error(

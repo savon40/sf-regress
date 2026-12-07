@@ -4,9 +4,9 @@ How to get the extension from "Load unpacked" to an install link people can clic
 
 ## The short version
 
-1. Fix the things in "Before the first upload" below (an unused permission, icons, a privacy policy page).
+1. Fix the things still open in "Before the first upload" below (mainly the privacy policy page and the name check).
 2. Register a Chrome Web Store developer account: one-time $5 fee, 2-step verification on the Google account.
-3. Build, zip `extension/dist`, upload it in the Developer Dashboard.
+3. `yarn package:extension`, then upload `extension/release/forceclaw-steps-<version>.zip` in the Developer Dashboard.
 4. Fill in the store listing, the privacy tab (one justification per permission) and distribution.
 5. Submit for review. Start with **Unlisted** or **Private** visibility so only people with the link (or your testers) can install it.
 6. Wait for review: usually days, sometimes weeks for an extension like this (it reads Salesforce pages on every Salesforce domain).
@@ -18,19 +18,19 @@ Things in the code and repo that would get the submission rejected, slow the rev
 
 ### Must fix
 
-- [ ] **Remove the `debugger` permission** from `extension/static/manifest.json`. Nothing in `extension/src` uses `chrome.debugger` any more (the content-script driver replaced it), and it shows users the warning "Read and change all your data... access the page debugger backend". Reviewers ask for a justification of every permission and reject unused ones.
+- [x] **Removed the `debugger` permission.** Nothing used `chrome.debugger` any more (the content-script driver replaced it).
 - [x] **Don't record password fields.** Done: the recorder never reads a password field's value; the step is kept empty, with a note to fill it in from a secret. The privacy form asks about passwords, and the policy says they aren't recorded.
-- [ ] **Icons.** The manifest has none, so the toolbar and the store show a grey letter. Add `icons` (16, 32, 48, 128 px PNG) to the manifest and `action.default_icon`. The store also needs the 128 px icon on its own.
-- [ ] **A privacy policy page at a public URL.** Required because the extension handles authentication information (the Salesforce session, a GitHub token, an Anthropic key) and page content. A GitHub Pages page or a page on the company site is enough. What it must say is in "Privacy policy" below.
-- [ ] **Production build.** `extension/build.mjs` writes source maps (`sourcemap: true`). Ship without them (or keep them out of the zip): the zip is smaller and review is quicker. Minifying is allowed; obfuscating is not. Keep the code readable.
-- [ ] **Version.** `0.0.1` is fine for the first upload. Every later upload needs a higher `version`.
+- [x] **Icons.** `extension/static/icons/icon16|32|48|128.png`, made from `website/widerIcon.png`, are in the manifest and `action.default_icon`. Upload `icon128.png` as the store icon too.
+- [ ] **A privacy policy page at a public URL.** Written: `website/privacy/index.html`. Still to do: publish it at https://forceclaw.ai/privacy and set up privacy@forceclaw.ai.
+- [x] **Production build.** `yarn package:extension` builds without source maps, minified (allowed; obfuscating is not), and zips it.
+- [x] **Version.** `0.1.0` for the first upload. Every later upload needs a higher `version`.
 
 ### Should fix
 
 - [ ] **The name.** Check that "ForceClaw Steps" is OK to use. The store rejects names and listings that could be confused with someone else's brand, and Salesforce owns marks that start with "Force" (Force.com). The description can say "for Salesforce", but the name and icon shouldn't look like Salesforce's own. The listing must not use the Salesforce logo or cloud.
-- [ ] **`md_files/SECURITY.md`** still points to Salesforce's vulnerability page (left over from the plugin template). Change it to your own contact; the store listing can link to it.
-- [ ] **Ask for less up front, if you can.** Broad host permissions make the review longer. The Salesforce wildcards are needed (every org has its own subdomain), but `https://api.anthropic.com/*` could become an optional permission requested when someone saves an Anthropic key. Not required, just quicker reviews and a shorter install warning.
-- [ ] **A zip script**, so each release is the same: `yarn build:extension`, then zip the contents of `extension/dist` without the `.map` files, with `manifest.json` at the top level of the zip.
+- [x] **`md_files/SECURITY.md`** now asks for reports at privacy@forceclaw.ai.
+- [x] **Ask for less up front.** `https://api.anthropic.com/*` is an optional permission (`extension/src/ai-access.ts`): Chrome asks for it when someone saves an Anthropic key or first uses the AI, so the install warning only names the Salesforce domains.
+- [x] **A zip script.** `yarn package:extension` writes `extension/release/forceclaw-steps-<version>.zip` with `manifest.json` at the top level.
 
 ## 1. Developer account
 
@@ -44,7 +44,7 @@ Things in the code and repo that would get the submission rejected, slow the rev
 
 ## 2. Upload
 
-- `yarn build:extension`, then zip the contents of `extension/dist` (the zip's top level has `manifest.json`, `sidepanel.html`, `sidepanel.js`, `background.js`, the icons).
+- `yarn package:extension` writes `extension/release/forceclaw-steps-<version>.zip` (top level: `manifest.json`, `sidepanel.html`, `sidepanel.js`, `background.js`, `icons/`).
 - Dashboard > **New item** > upload the zip. This creates the extension's permanent ID. The unpacked version you load today has a different ID, so people will reinstall from the store once.
 
 ## 3. Store listing
@@ -67,18 +67,18 @@ This is where most rejections come from. Everything here has to match what the c
 
 **Single purpose** (one sentence): "Save, record and run repeatable Salesforce steps - regression tests, deployment tasks and sandbox refresh tasks - on the Salesforce org the user is logged into."
 
-**Permission justifications** (one per permission, after removing `debugger`):
+**Permission justifications** (one per permission):
 
-| Permission                                                                                                  | Justification                                                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sidePanel`                                                                                                 | The extension's whole interface is a side panel next to the Salesforce tab.                                                                                                                                          |
-| `cookies`                                                                                                   | Reads the Salesforce session cookie of the org in the active tab, to call that org's API as the logged-in user. The session is only sent to that same Salesforce org.                                                |
-| `scripting`                                                                                                 | Injects the script that clicks, fills and checks fields in the user's Salesforce tab when they run a saved script, and the recorder when they record one.                                                            |
-| `webNavigation`                                                                                             | While recording, re-adds the recorder after the Salesforce page loads a new page or a Setup frame, and notes which pages were visited.                                                                               |
-| `tabs`                                                                                                      | Reads the active tab's URL to find which Salesforce org it is, waits for pages to finish loading during a run, and opens GitHub and Anthropic pages during setup.                                                    |
-| `storage`                                                                                                   | Keeps the user's settings (repo, GitHub token, Anthropic key) and run history in this browser.                                                                                                                       |
-| Host: Salesforce domains (`*.salesforce.com`, `*.force.com`, `*.salesforce-setup.com`, `*.visualforce.com`) | Every Salesforce org has its own subdomain on these domains, and Setup pages load in frames on `salesforce-setup.com` / `visualforce.com`. The extension only acts on the tab the user starts a run or recording in. |
-| Host: `api.anthropic.com`                                                                                   | Sends the user's description and the org's object/field metadata to Anthropic, with the user's own API key, when they ask the AI to write or change a script.                                                        |
+| Permission                                                                                                  | Justification                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sidePanel`                                                                                                 | The extension's whole interface is a side panel next to the Salesforce tab.                                                                                                                                                             |
+| `cookies`                                                                                                   | Reads the Salesforce session cookie of the org in the active tab, to call that org's API as the logged-in user. The session is only sent to that same Salesforce org.                                                                   |
+| `scripting`                                                                                                 | Injects the script that clicks, fills and checks fields in the user's Salesforce tab when they run a saved script, and the recorder when they record one.                                                                               |
+| `webNavigation`                                                                                             | While recording, re-adds the recorder after the Salesforce page loads a new page or a Setup frame, and notes which pages were visited.                                                                                                  |
+| `tabs`                                                                                                      | Reads the active tab's URL to find which Salesforce org it is, waits for pages to finish loading during a run, and opens GitHub and Anthropic pages during setup.                                                                       |
+| `storage`                                                                                                   | Keeps the user's settings (repo, GitHub token, Anthropic key) and run history in this browser.                                                                                                                                          |
+| Host: Salesforce domains (`*.salesforce.com`, `*.force.com`, `*.salesforce-setup.com`, `*.visualforce.com`) | Every Salesforce org has its own subdomain on these domains, and Setup pages load in frames on `salesforce-setup.com` / `visualforce.com`. The extension only acts on the tab the user starts a run or recording in.                    |
+| Optional host: `api.anthropic.com`                                                                          | Asked for only when the user saves an Anthropic key or first uses the AI. Sends the user's description and the org's object/field metadata to Anthropic, with the user's own API key, when they ask the AI to write or change a script. |
 
 GitHub (`api.github.com`) works without a host permission (GitHub's API allows cross-origin requests), so it isn't listed.
 
@@ -127,18 +127,19 @@ Companies that manage Chrome can also force-install it for their admins by exten
 ## 7. Releasing updates
 
 1. Bump `version` in `extension/static/manifest.json` (e.g. `0.1.0` -> `0.1.1`).
-2. Build, zip, upload in the dashboard (Package > Upload new package), submit.
+2. `yarn package:extension`, upload the zip in the dashboard (Package > Upload new package), submit.
 3. After approval Chrome updates installed copies within a few hours.
 4. **Adding a permission** (or a new host) disables the extension for existing users until they accept the new warning - batch permission changes and avoid them where an optional permission works.
 5. Later: publish from CI with the Chrome Web Store API (a GitHub Actions job on a release tag that uploads the zip and submits it), instead of the dashboard.
 
 ## Checklist
 
-- [ ] `debugger` permission removed
-- [ ] Password fields not recorded
-- [ ] Icons in the manifest (16/32/48/128)
-- [ ] Production zip without source maps
-- [ ] Name checked; SECURITY.md contact fixed
+- [x] `debugger` permission removed
+- [x] Password fields not recorded
+- [x] Icons in the manifest (16/32/48/128)
+- [x] Production zip without source maps (`yarn package:extension`)
+- [x] SECURITY.md contact fixed
+- [ ] Name checked
 - [ ] Privacy policy published at https://forceclaw.ai/privacy (`website/privacy/index.html`), privacy@forceclaw.ai working
 - [ ] Developer account: $5 fee, 2-step verification, trader declaration, publisher email
 - [ ] Listing: description, category, 128 px icon, 1-5 screenshots (1280 x 800)

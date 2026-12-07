@@ -29,6 +29,8 @@ CLI milestones:
 1. E4 live check (reload the extension - the manifest changed): save an Anthropic key, "+ New" in each tab, describe a task (e.g. a custom setting value from a record type id), answer the AI's questions, run it when asked, ask for a change, save; "Change it" on an existing script
 2. E3 leftovers: a real `setting.set` task run twice on `regress-dev` ("created/updated" then "unchanged")
 
+3. Chrome Web Store (`md_files/CHROME_WEB_STORE.md`): code side done - icons, no `debugger`, Anthropic as an optional permission asked on first AI use, `yarn package:extension` (no source maps, zipped to `extension/release/`), SECURITY.md. Left: publish the privacy and product pages on forceclaw.ai, the privacy@ mailbox, developer account, screenshots, name check, submit (Unlisted first)
+
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
 
 ## E5 - record in the extension (in progress)

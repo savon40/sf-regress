@@ -2,6 +2,7 @@ import { describeStep } from '../../src/engine/describe.js';
 import { parseTest, TestFileError } from '../../src/engine/loader.js';
 import { isProduction, runTests, type RunEvent } from '../../src/engine/runner.js';
 import type { OrgClient, OrgInfo, StepResult, TestDefinition } from '../../src/engine/types.js';
+import { AI_ACCESS_REFUSED, allowAi } from './ai-access.js';
 import { closeConversation, initCreate, openCreate, openCreateWith } from './create.js';
 import { cancelRecording, initRecord, startRecording } from './record.js';
 import { $, append, button, errorText, fileSlug, fillList, type Tone } from './dom.js';
@@ -134,10 +135,12 @@ button('ai-key-save').addEventListener('click', () =>
     const key = $<HTMLInputElement>('ai-key').value.trim();
     if (!key) throw new Error('Paste the key first.');
     if (!settings) throw new Error('Connect a repo first.');
+    const allowed = await allowAi();
     settings = { ...settings, anthropicKey: key };
     await saveSettings(settings);
     showAiSetup();
     log('Anthropic key saved. "+ New" now writes scripts from your description.', 'ok');
+    if (!allowed) log(AI_ACCESS_REFUSED, 'err');
   })
 );
 button('cancel-setup').addEventListener('click', () => void showMain());
@@ -164,6 +167,8 @@ button('connect').addEventListener('click', () =>
   guarded($('setup-log'), async () => {
     const out = $('setup-log');
     out.replaceChildren();
+    // Ask for the Anthropic permission now, while Chrome still counts this as a click.
+    const aiAllowed = $<HTMLInputElement>('setup-anthropic-key').value.trim() ? allowAi() : Promise.resolve(true);
     const ref = parseRepo($<HTMLInputElement>('repo').value);
     if (!ref) throw new Error('Enter the repo as owner/name, or paste its GitHub URL.');
     const typed = $<HTMLInputElement>('token').value.trim();
@@ -189,6 +194,7 @@ button('connect').addEventListener('click', () =>
     settings = { repo: `${ref.owner}/${ref.name}`, githubToken: token, ...(anthropicKey ? { anthropicKey } : {}) };
     await saveSettings(settings);
     write(out, 'Connected.', 'ok');
+    if (!(await aiAllowed)) write(out, AI_ACCESS_REFUSED, 'err');
     await showMain();
   })
 );

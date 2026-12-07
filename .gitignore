@@ -56,3 +56,4 @@ regress-results/
 
 # ForceClaw Steps extension build output
 extension/dist/
+extension/release/

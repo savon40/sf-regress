@@ -59,6 +59,7 @@
   "scripts": {
     "build": "wireit",
     "build:extension": "tsc -p extension && node extension/build.mjs",
+    "package:extension": "tsc -p extension && node extension/build.mjs --release",
     "clean": "sf-clean",
     "clean-all": "sf-clean all",
     "compile": "wireit",

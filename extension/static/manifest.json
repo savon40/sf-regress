@@ -1,16 +1,22 @@
 {
   "manifest_version": 3,
   "name": "ForceClaw Steps",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Saved, repeatable Salesforce steps: regression tests, deployment tasks and sandbox refresh tasks.",
-  "permissions": ["sidePanel", "cookies", "scripting", "webNavigation", "debugger", "tabs", "storage"],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["sidePanel", "cookies", "scripting", "webNavigation", "tabs", "storage"],
   "host_permissions": [
     "https://*.salesforce.com/*",
     "https://*.force.com/*",
     "https://*.salesforce-setup.com/*",
-    "https://*.visualforce.com/*",
-    "https://api.anthropic.com/*"
+    "https://*.visualforce.com/*"
   ],
+  "optional_host_permissions": ["https://api.anthropic.com/*"],
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -19,6 +25,10 @@
     "default_path": "sidepanel.html"
   },
   "action": {
-    "default_title": "Open ForceClaw Steps"
+    "default_title": "Open ForceClaw Steps",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   }
 }
