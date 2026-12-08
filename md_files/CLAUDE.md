@@ -28,6 +28,14 @@ Saved, repeatable Salesforce org steps - regression tests, manual deployment ste
 - `chrome.debugger` was tried in the E1 spike: real (trusted) input, but it can't attach while another extension (Salesforce Inspector etc.) has an iframe in the page, and shows a "debugging" bar. Possible later fallback for components that ignore simulated input (spike code in git history, commit `ff66715`).
 - Recording (E5): our own recorder, part of the in-page driver (`pageRun`'s `record` op), so a recorded target is named exactly the way the driver finds it on replay; `src/engine/record/from-page.ts` turns its events into steps and reuses the CLI recorder's post-processing. "Tidy it up with AI" hands a recording to the E4 conversation
 
+### Extension extras (2026-12-07)
+
+- Scripts can sit in subfolders of each tab's folder (e.g. `tests/Account Tests/`); the list shows them as folders. Renames and moves are a write to the new path plus a delete of the old one
+- Store release: `yarn package:extension` (minified, no source maps) -> `extension/release/forceclaw-steps-<version>.zip`; bump `version` in `extension/static/manifest.json` for every upload. Guide: `md_files/CHROME_WEB_STORE.md`
+- `api.anthropic.com` is an optional host permission, requested on first AI use (`extension/src/ai-access.ts`). Adding any new required permission disables the extension for existing users until they accept - prefer optional permissions
+- Website pages for forceclaw.ai live in `website/` (`privacy/` -> /privacy, `steps/` -> /steps, self-contained HTML). Keep the privacy policy in step with what the extension sends where
+- Test cases are tracked in a Claude Sheet: https://claude.ai/artifact/RmwELhhdxctS46MDonGg47
+
 ## The CLI (built first)
 
 Regression testing as a Salesforce CLI (`sf`) plugin. Everything below describes the CLI and the engine it shares with the extension.

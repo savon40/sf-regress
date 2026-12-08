@@ -5,13 +5,13 @@ Dev org: `regress-dev` (Developer Edition, "Agentforce Studio" console app).
 
 **2026-12-03: direction changed to a Chrome extension, "ForceClaw Steps"**, covering regression tests, deployment tasks and sandbox refresh tasks. The CLI is now a nice-to-have. See CLAUDE.md "Direction".
 
-| Milestone                                           | Status      | Commit    |
-| --------------------------------------------------- | ----------- | --------- |
-| E1 - Extension spike (session API call + CDP drive) | Done        | `ff66715` |
-| E2 - Browser-safe engine, driver interfaces         | Done        | `c1c0ac9` |
-| E3 - Run from extension, GitHub repo, `kind: task`  | Done        | `47abd03` |
-| E4 - Create from a description in the extension     | In progress |           |
-| E5 - Record in the extension                        | In progress |           |
+| Milestone                                           | Status | Commit    |
+| --------------------------------------------------- | ------ | --------- |
+| E1 - Extension spike (session API call + CDP drive) | Done   | `ff66715` |
+| E2 - Browser-safe engine, driver interfaces         | Done   | `c1c0ac9` |
+| E3 - Run from extension, GitHub repo, `kind: task`  | Done   | `47abd03` |
+| E4 - Create from a description in the extension     | Built  | `23ed228` |
+| E5 - Record in the extension                        | Built  | `b338e0f` |
 
 CLI milestones:
 
@@ -25,15 +25,28 @@ CLI milestones:
 
 ## Next session - pick up here
 
-0. E5 live check (see the E5 section)
-1. E4 live check (reload the extension - the manifest changed): save an Anthropic key, "+ New" in each tab, describe a task (e.g. a custom setting value from a record type id), answer the AI's questions, run it when asked, ask for a change, save; "Change it" on an existing script
-2. E3 leftovers: a real `setting.set` task run twice on `regress-dev` ("created/updated" then "unchanged")
+State on 2026-12-07 (last commit `43ddb9a`): E4, E5, rename/move and folders are built and committed. The user tried folders and said "everything is working good", but the recording and AI cases haven't been ticked off one by one. Test cases live in the Claude Sheet "ForceClaw Steps test cases": https://claude.ai/artifact/RmwELhhdxctS46MDonGg47 (sheet "Test cases"; REC-, EDIT-, FOLD- rows etc.) - go through it and mark results before submitting to the store.
 
-3. Chrome Web Store (`md_files/CHROME_WEB_STORE.md`): code side done - icons, no `debugger`, Anthropic as an optional permission asked on first AI use, `yarn package:extension` (no source maps, zipped to `extension/release/`), SECURITY.md. Left: publish the privacy and product pages on forceclaw.ai, the privacy@ mailbox, developer account, screenshots, name check, submit (Unlisted first)
+1. **Chrome Web Store** (step by step in `md_files/CHROME_WEB_STORE.md`). Code side done: icons (from `website/widerIcon.png`), no `debugger` permission, Anthropic as an optional permission asked on first AI use (`extension/src/ai-access.ts`), `yarn package:extension` -> `extension/release/forceclaw-steps-0.1.0.zip`, SECURITY.md. Left, all on the user's side:
+   - publish `website/privacy/index.html` at https://forceclaw.ai/privacy and `website/steps/index.html` at https://forceclaw.ai/steps (the store needs the privacy URL)
+   - create the privacy@forceclaw.ai mailbox (the policy and SECURITY.md use it)
+   - Chrome Web Store developer account ($5), 1-5 screenshots at 1280x800, check the name "ForceClaw Steps" is acceptable, submit as Unlisted
+   - after approval: turn the two "Coming soon" buttons on the /steps page (`#get-it`, `#get-it-bottom`) into "Add to Chrome" links - a comment in the page explains how
+2. Live checks still worth doing (reload the extension; Chrome will ask to allow api.anthropic.com on first AI use - check that prompt appears):
+   - E5: record a regression test on a Lightning record page and a Setup task (see the E5 section)
+   - E4: "+ New" in each tab, answer the AI's questions, ask for a change, save; "Change it" on an existing script
+   - E3 leftover: a real `setting.set` task run twice on `regress-dev` ("created/updated" then "unchanged")
+3. Ideas offered, not started: "Run all in this folder" (e.g. a release suite); use the icon as the favicon on the forceclaw.ai pages; a placeholder file so empty folders can be created; rename/delete a whole folder.
 
 Paused CLI work, for later: try `assert.record` live (the "Contact Set Default LastName" flow should make a `LastName` check fail), teach `create` / `convert` to write `assert.record`, M3's two live checks (`create` question answering in a real terminal, a real Word test plan through `convert`).
 
-## E5 - record in the extension (in progress)
+## Script list, rename and folders (built, `b338e0f`)
+
+- [x] Rename a script while changing it: Name / Folder / File name at the top of "Change it", "Save name and folder" works without the AI; the YAML editor can rename too. A rename or move is two commits (write the new path, delete the old) - `writeScript` in `extension/src/sidepanel.ts`; `withName` (`extension/src/script-name.ts`) changes `name:` keeping comments
+- [x] Folders: subfolders of `tests/`, `tasks/deploy/`, `tasks/refresh/` show as collapsible folders with counts (`extension/src/folders.ts`); every save screen (describe, record, edit YAML) has a Folder box with suggestions; typing a new name creates the folder. Git has no empty folders, so a folder disappears when its last script leaves
+- [x] Recorder never reads password fields (`secret: true`, empty value, a note to use a secret)
+
+## E5 - record in the extension (built, live checks left)
 
 - [x] In-page recorder: a `record` op of the in-page driver (`src/engine/page-script/page.ts`), so recorded targets use the driver's own naming (field labels, button names, `in:` dialogs); each target is checked to find the clicked element again, otherwise flagged "review". Captures clicks, typed values (when the field is left), native picklists, Enter, and checks ("Add a check", then click a field value or text - the click doesn't reach the page). Events go to the side panel with `chrome.runtime.sendMessage`
 - [x] Converter `src/engine/record/from-page.ts`: focus clicks dropped, last typed value wins, picklist (click field + option) and lookup (type + pick) become `browser.select`; then the CLI recorder's post-processing (params with `$run.id`, App Launcher shortcut, created records -> `captureRecord` / `api.track`). Tasks: no `$run.id`, no cleanup tracking, a note for each record created
