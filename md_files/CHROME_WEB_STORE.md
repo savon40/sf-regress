@@ -139,13 +139,13 @@ Companies that manage Chrome can also force-install it for their admins by exten
 - [x] Icons in the manifest (16/32/48/128)
 - [x] Production zip without source maps (`yarn package:extension`)
 - [x] SECURITY.md contact fixed
-- [ ] Name checked
-- [ ] Privacy policy published at https://forceclaw.ai/steps/privacy (`website/steps/privacy/index.html`), info@forceclaw.ai working
-- [ ] Developer account: $5 fee, 2-step verification, trader declaration, publisher email
-- [ ] Listing: description, category, 128 px icon, 1-5 screenshots (1280 x 800)
-- [ ] Privacy tab: single purpose, 8 permission justifications, no remote code, data usage, certifications
+- [ ] Name checked (submitted as "ForceClaw Steps", with a not-affiliated-with-Salesforce line in the description)
+- [x] Privacy policy published at https://forceclaw.ai/steps/privacy (`website/steps/privacy/index.html`), info@forceclaw.ai working
+- [x] Developer account on info@forceclaw.ai (shared; 2-step via Google prompt on both phones), non-trader, publisher "ForceClaw"
+- [x] Listing: description, category, icon and screenshot from `extension/store-assets/` (`store-icon-128.png` has the 16 px transparent border; `screenshot-template.html` lays out more screenshots)
+- [x] Privacy tab: single purpose, permission justifications, no remote code, data usage, certifications
 - [ ] Visibility: Private or Unlisted first
-- [ ] Submitted
+- [x] Submitted for review 2026-12-09 (version 0.1.0)
 
 ## Links
 
