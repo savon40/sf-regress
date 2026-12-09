@@ -28,8 +28,8 @@ CLI milestones:
 State on 2026-12-07 (last commit `43ddb9a`): E4, E5, rename/move and folders are built and committed. The user tried folders and said "everything is working good", but the recording and AI cases haven't been ticked off one by one. Test cases live in the Claude Sheet "ForceClaw Steps test cases": https://claude.ai/artifact/RmwELhhdxctS46MDonGg47 (sheet "Test cases"; REC-, EDIT-, FOLD- rows etc.) - go through it and mark results before submitting to the store.
 
 1. **Chrome Web Store** (step by step in `md_files/CHROME_WEB_STORE.md`). Code side done: icons (from `website/widerIcon.png`), no `debugger` permission, Anthropic as an optional permission asked on first AI use (`extension/src/ai-access.ts`), `yarn package:extension` -> `extension/release/forceclaw-steps-0.1.0.zip`, SECURITY.md. Left, all on the user's side:
-   - publish `website/privacy/index.html` at https://forceclaw.ai/privacy and `website/steps/index.html` at https://forceclaw.ai/steps (the store needs the privacy URL)
-   - create the privacy@forceclaw.ai mailbox (the policy and SECURITY.md use it)
+   - publish `website/steps/privacy/index.html` at https://forceclaw.ai/steps/privacy (deploying on Cloudflare 2026-12-08) and `website/steps/index.html` at https://forceclaw.ai/steps (the store needs the privacy URL)
+   - contact address is info@forceclaw.ai (privacy policy, /steps footer, SECURITY.md)
    - Chrome Web Store developer account ($5), 1-5 screenshots at 1280x800, check the name "ForceClaw Steps" is acceptable, submit as Unlisted
    - after approval: turn the two "Coming soon" buttons on the /steps page (`#get-it`, `#get-it-bottom`) into "Add to Chrome" links - a comment in the page explains how
 2. Live checks still worth doing (reload the extension; Chrome will ask to allow api.anthropic.com on first AI use - check that prompt appears):

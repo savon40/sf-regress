@@ -21,14 +21,14 @@ Things in the code and repo that would get the submission rejected, slow the rev
 - [x] **Removed the `debugger` permission.** Nothing used `chrome.debugger` any more (the content-script driver replaced it).
 - [x] **Don't record password fields.** Done: the recorder never reads a password field's value; the step is kept empty, with a note to fill it in from a secret. The privacy form asks about passwords, and the policy says they aren't recorded.
 - [x] **Icons.** `extension/static/icons/icon16|32|48|128.png`, made from `website/widerIcon.png`, are in the manifest and `action.default_icon`. Upload `icon128.png` as the store icon too.
-- [ ] **A privacy policy page at a public URL.** Written: `website/privacy/index.html`. Still to do: publish it at https://forceclaw.ai/privacy and set up privacy@forceclaw.ai.
+- [ ] **A privacy policy page at a public URL.** Written: `website/steps/privacy/index.html`. Being published at https://forceclaw.ai/steps/privacy; contact address is info@forceclaw.ai.
 - [x] **Production build.** `yarn package:extension` builds without source maps, minified (allowed; obfuscating is not), and zips it.
 - [x] **Version.** `0.1.0` for the first upload. Every later upload needs a higher `version`.
 
 ### Should fix
 
 - [ ] **The name.** Check that "ForceClaw Steps" is OK to use. The store rejects names and listings that could be confused with someone else's brand, and Salesforce owns marks that start with "Force" (Force.com). The description can say "for Salesforce", but the name and icon shouldn't look like Salesforce's own. The listing must not use the Salesforce logo or cloud.
-- [x] **`md_files/SECURITY.md`** now asks for reports at privacy@forceclaw.ai.
+- [x] **`md_files/SECURITY.md`** now asks for reports at info@forceclaw.ai.
 - [x] **Ask for less up front.** `https://api.anthropic.com/*` is an optional permission (`extension/src/ai-access.ts`): Chrome asks for it when someone saves an Anthropic key or first uses the AI, so the install warning only names the Salesforce domains.
 - [x] **A zip script.** `yarn package:extension` writes `extension/release/forceclaw-steps-<version>.zip` with `manifest.json` at the top level.
 
@@ -98,9 +98,9 @@ Then certify the three statements: data isn't sold, isn't used for purposes unre
 
 ## Privacy policy
 
-The policy is `website/privacy/index.html` in this repo: one self-contained page (no external CSS or scripts). Publish it at **https://forceclaw.ai/privacy** and paste that URL into the dashboard's Privacy tab ("Privacy policy URL").
+The policy is `website/steps/privacy/index.html` in this repo: one self-contained page (no external CSS or scripts). It is published at **https://forceclaw.ai/steps/privacy** and paste that URL into the dashboard's Privacy tab ("Privacy policy URL").
 
-- Before publishing: set up the `privacy@forceclaw.ai` mailbox (or change the contact address on the page).
+- Contact address on the page (and in SECURITY.md): `info@forceclaw.ai` - make sure that mailbox is read.
 - Keep the page in step with the code: any change to what the extension sends where (a new service, analytics, a server) updates this page, its effective date and the Privacy tab before that version ships.
 
 ## 5. Distribution
@@ -140,7 +140,7 @@ Companies that manage Chrome can also force-install it for their admins by exten
 - [x] Production zip without source maps (`yarn package:extension`)
 - [x] SECURITY.md contact fixed
 - [ ] Name checked
-- [ ] Privacy policy published at https://forceclaw.ai/privacy (`website/privacy/index.html`), privacy@forceclaw.ai working
+- [ ] Privacy policy published at https://forceclaw.ai/steps/privacy (`website/steps/privacy/index.html`), info@forceclaw.ai working
 - [ ] Developer account: $5 fee, 2-step verification, trader declaration, publisher email
 - [ ] Listing: description, category, 128 px icon, 1-5 screenshots (1280 x 800)
 - [ ] Privacy tab: single purpose, 8 permission justifications, no remote code, data usage, certifications
