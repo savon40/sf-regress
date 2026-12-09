@@ -31,6 +31,7 @@ Saved, repeatable Salesforce org steps - regression tests, manual deployment ste
 ### Extension extras (2026-12-07)
 
 - Scripts can sit in subfolders of each tab's folder (e.g. `tests/Account Tests/`); the list shows them as folders. Renames and moves are a write to the new path plus a delete of the old one
+- Published on the Chrome Web Store (public, 2026-12-09): https://chromewebstore.google.com/detail/jidmkcllmghnjppjiaolncicgmjfibdk
 - Store release: `yarn package:extension` (minified, no source maps) -> `extension/release/forceclaw-steps-<version>.zip`; bump `version` in `extension/static/manifest.json` for every upload. Guide: `md_files/CHROME_WEB_STORE.md`
 - `api.anthropic.com` is an optional host permission, requested on first AI use (`extension/src/ai-access.ts`). Adding any new required permission disables the extension for existing users until they accept - prefer optional permissions
 - Website pages for forceclaw.ai live in `website/` (`steps/` -> /steps, `steps/privacy/` -> /steps/privacy, self-contained HTML; contact info@forceclaw.ai). Keep the privacy policy in step with what the extension sends where

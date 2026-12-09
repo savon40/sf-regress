@@ -145,7 +145,7 @@ Companies that manage Chrome can also force-install it for their admins by exten
 - [x] Listing: description, category, icon and screenshot from `extension/store-assets/` (`store-icon-128.png` has the 16 px transparent border; `screenshot-template.html` lays out more screenshots)
 - [x] Privacy tab: single purpose, permission justifications, no remote code, data usage, certifications
 - [ ] Visibility: Private or Unlisted first
-- [x] Submitted for review 2026-12-09 (version 0.1.0)
+- [x] Submitted 2026-12-09 (version 0.1.0); published public the same day: https://chromewebstore.google.com/detail/jidmkcllmghnjppjiaolncicgmjfibdk
 
 ## Links
 
